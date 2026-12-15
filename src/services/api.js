@@ -1,58 +1,27 @@
-// Base URL — reads from Vite env variable if set, falls back to /api
-const BASE_URL = import.meta.env.VITE_API_URL || '/api';
+export const API_URL = '/api';
 
-/**
- * Submit a shop order to the backend.
- */
-export const submitOrder = async (payload) => {
-  const res = await fetch(`${BASE_URL}/orders`, {
+export async function requestApi(path, options = {}) {
+  const response = await fetch(API_URL + path, options);
+  const json = response.headers.get('content-type')?.includes('application/json');
+  if (!json) throw new Error('The GOV service is unavailable. Please try again.');
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error || 'The request failed. Please try again.');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function post(path, payload) {
+  return requestApi(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Order failed. Please try again.');
-  return data;
-};
+}
 
-/**
- * Submit a contact form message to the backend.
- */
-export const submitContactMessage = async (payload) => {
-  const res = await fetch(`${BASE_URL}/contact`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not send message. Please try again.');
-  return data;
-};
-
-/**
- * Submit an anonymous mystery note. No sender info is collected.
- */
-export const submitMysteryNote = async (message) => {
-  const res = await fetch(`${BASE_URL}/mystery`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not send mystery note. Please try again.');
-  return data;
-};
-
-/**
- * Submit feedback to leadership.
- */
-export const submitFeedback = async (message) => {
-  const res = await fetch(`${BASE_URL}/feedback`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Could not send feedback. Please try again.');
-  return data;
-};
+export const submitOrder = payload => post('/orders', payload);
+export const submitContactMessage = payload => post('/contact', payload);
+export const submitMysteryNote = message => post('/mystery', { message });
+export const submitFeedback = message => post('/feedback', { message });

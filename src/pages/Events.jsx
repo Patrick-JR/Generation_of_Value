@@ -1,7 +1,9 @@
+import { usePublicCollection } from '../services/publicContent';
+import { initialEvents, downloadCalendar } from '../data/initialContent';
 import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Calendar, Clock, MapPin, Heart, Filter, ChevronRight, Image as ImageIcon, Star, Moon, Sun, X, Download, FileText, AlertCircle } from 'lucide-react';
+import { Calendar, Clock, MapPin, Heart, Filter, ChevronRight, Image as ImageIcon, Star, Sun, X, Download, FileText, AlertCircle } from 'lucide-react';
 import './Events.css';
 import heroImg from '../images/Bible_1.JPG';
 import img1 from '../images/Bible_1.JPG';
@@ -20,67 +22,9 @@ const Events = () => {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [calendarMsg, setCalendarMsg] = useState('');
 
-  const events = [
-    {
-      id: 1,
-      title: "Youth Worship Night",
-      date: "July 31, 2026",
-      time: "20:00 to 05:00",
-      location: "Praise Christian Centre Matero",
-      description: "Join us for an night of powerful worship, praise, and intimate fellowship with God. A night dedicated to seeking His presence.",
-      category: "Special",
-      highlight: false,
-      isPast: true
-    },
-    {
-      id: 2,
-      title: "August Month of Prayer",
-      date: "August 1-30, 2026",
-      time: "17:00 to 19:00",
-      location: "Praise Christian Centre Matero",
-      description: "A dedicated month of intense prayer and intercession. Every Monday to Friday, we gather to seek God's face for our nation, community, and generation.",
-      category: "Monthly",
-      highlight: false,
-      isPast: true
-    },
-    {
-      id: 3,
-      title: "Youth Sunday",
-      date: "September 13, 2026",
-      time: "08:00 to 13:00",
-      location: "Praise Christian Centre Matero",
-      description: "THE BIGGEST EVENT OF THE YEAR! A special Sunday dedicated to the youth. Full youth service with worship, word, and celebration. Don't miss it!",
-      category: "Special",
-      highlight: true,
-      hasDetails: true,
-      theme: "Be Exceptional",
-      dressCode: "Vintage Excellence",
-      themeScripture: "1 Timothy 4:12",
-      activities: ["Drama", "Poetry", "Dance", "Debate", "Praise and Worship", "Mystery Box"]
-    },
-    {
-      id: 4,
-      title: "Generation of Value Tour",
-      date: "October (Date TBC)",
-      time: "To be communicated",
-      location: "To be communicated",
-      description: "Join us for the highly anticipated Generation of Value Tour! Get ready for an impactful time of fellowship, ministry, and spreading the message of purpose across different locations. More details coming soon.",
-      category: "Special",
-      highlight: false
-    },
-    {
-      id: 5,
-      title: "Transformed Youth Camp",
-      date: "December (Date TBC)",
-      time: "To be communicated",
-      location: "To be communicated",
-      description: "An inter-church youth camp aimed at transforming lives. Fees and exact location to be communicated soon. Don't miss this life-changing experience!",
-      category: "Special",
-      highlight: false
-    }
-  ];
+  const events = usePublicCollection('/events', 'events') ?? initialEvents;
 
-  const categories = ['All', 'Special', 'Monthly'];
+  const categories = ['All', ...new Set(events.map(event => event.category).filter(Boolean))];
 
   const filteredEvents = activeCategory === 'All'
     ? events
@@ -153,17 +97,17 @@ const Events = () => {
                 <FileText size={24} />
               </div>
               <div className="download-text">
-                <h3>Download GOV 2026 Calendar</h3>
+                <h3>Download GOV Calendar</h3>
                 <p>Get the complete yearly schedule of all youth activities.</p>
               </div>
             </div>
             <div className="download-action">
               <button 
                 className="btn btn-primary download-btn" 
-                onClick={() => setCalendarMsg('The calendar is not yet uploaded, please check back tomorrow.')}
+                onClick={() => downloadCalendar(events, setCalendarMsg)}
               >
                 <Download size={18} />
-                Download DOCX
+                Download Calendar (.ics)
               </button>
               {calendarMsg && (
                 <motion.div 

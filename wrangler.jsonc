@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "generation-of-value",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*", "/sitemap.xml"]
+  },
+  "vars": { "PAYMENT_PROVIDER": "manual" },
+  "triggers": { "crons": ["*/15 * * * *"] }
+}

@@ -1,9 +1,12 @@
+import { useChurchInfo } from '../services/publicContent';
+import { usePublicCollection } from '../services/publicContent';
+import { initialSlides } from '../data/initialContent';
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Users, Cross, Target, Star, ArrowRight, Calendar, Heart, Sparkles, MapPin, Clock, ArrowUpRight } from 'lucide-react';
-import { churchInfo, bishopsDeclaration, aboutContent, leadership, ministries, faqData } from '../data/content';
+import { bishopsDeclaration, aboutContent, leadership, ministries, faqData } from '../data/content';
 import JoinModal from '../components/JoinModal';
 import './Home.css';
 import heroImg1 from '../images/Praise1.jpg';
@@ -15,32 +18,18 @@ import bishopKarongaImg from '../images/Mr_and_Mrs_Bishop3.jpg';
 import churchImg from '../images/behind_church.jpg';
 
 const Home = () => {
+  const churchInfo = useChurchInfo();
   const [currentSlide, setCurrentSlide] = useState(0);
   const [joinModalDept, setJoinModalDept] = useState(null);
 
-  const slides = [
-    {
-      title: "Generation of Value",
-      subtitle: "",
-      description: "Welcome to the official youth ministry of Praise Christian Centre Matero",
-      primaryBtn: { text: "Explore our Shop", link: "/shop" },
-      secondaryBtn: { text: "Join us this Sunday", link: "/about#church-details" }
-    },
-    {
-      title: "2026, Year of Gratitude",
-      subtitle: "Giving Thanks to God in All Things",
-      description: "This year, we focus on acknowledging God's faithfulness and developing a lifestyle of gratitude",
-      primaryBtn: { text: "See Our Products", link: "/shop" },
-      secondaryBtn: { text: "Discover More", link: "/about" }
-    },
-    {
-      title: "Winning 100,000 Souls",
-      subtitle: "Our Mission",
-      description: "We are committed to soul-winning and spreading the Gospel to impact nations for Christ",
-      primaryBtn: { text: "Get Involved", link: "/#ministries" },
-      secondaryBtn: { text: "Declaration", link: "/#declaration" }
-    }
-  ];
+  const remoteSlides = usePublicCollection('/carousel', 'slides');
+  const slides = remoteSlides?.length ? remoteSlides.map((slide, index) => ({
+    ...initialSlides[index % initialSlides.length],
+    ...slide,
+    primaryBtn: slide.cta_text && slide.cta_link ? { text: slide.cta_text, link: slide.cta_link } : null,
+    secondaryBtn: slide.secondaryText && slide.secondaryLink ? { text: slide.secondaryText, link: slide.secondaryLink } : null,
+  })) : initialSlides;
+  const activeSlide = slides[currentSlide % slides.length];
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -92,26 +81,26 @@ const Home = () => {
                   transition={{ delay: 0.3, duration: 0.6 }}
                 >
                   <span className="hero-badge">Welcome to GOV</span>
-                  <h1>{slides[currentSlide].title}</h1>
-                  {slides[currentSlide].subtitle && <p className="hero-subtitle">{slides[currentSlide].subtitle}</p>}
-                  <p className="hero-description">{slides[currentSlide].description}</p>
+                  <h1>{activeSlide.title}</h1>
+                  {activeSlide.subtitle && <p className="hero-subtitle">{activeSlide.subtitle}</p>}
+                  <p className="hero-description">{activeSlide.description}</p>
                   <div className="hero-actions">
-                    <Link to={slides[currentSlide].primaryBtn.link} className="btn btn-primary">
-                      {slides[currentSlide].primaryBtn.text}
-                    </Link>
-                    <Link to={slides[currentSlide].secondaryBtn.link} className="btn btn-secondary">
-                      {slides[currentSlide].secondaryBtn.text}
-                    </Link>
+                    {activeSlide.primaryBtn && <Link to={activeSlide.primaryBtn.link} className="btn btn-primary">
+                      {activeSlide.primaryBtn.text}
+                    </Link>}
+                    {activeSlide.secondaryBtn && <Link to={activeSlide.secondaryBtn.link} className="btn btn-secondary">
+                      {activeSlide.secondaryBtn.text}
+                    </Link>}
                   </div>
                 </motion.div>
               </div>
             </motion.div>
           </AnimatePresence>
 
-          <button className="carousel-btn prev" onClick={prevSlide}>
+          <button className="carousel-btn prev" aria-label="Previous slide" onClick={prevSlide}>
             <ChevronLeft size={24} />
           </button>
-          <button className="carousel-btn next" onClick={nextSlide}>
+          <button className="carousel-btn next" aria-label="Next slide" onClick={nextSlide}>
             <ChevronRight size={24} />
           </button>
 
@@ -119,6 +108,7 @@ const Home = () => {
             {slides.map((_, index) => (
               <button
                 key={index}
+                aria-label={`Go to slide ${index + 1}`}
                 className={`indicator ${index === currentSlide ? 'active' : ''}`}
                 onClick={() => setCurrentSlide(index)}
               />
@@ -183,7 +173,7 @@ const Home = () => {
                 <Sparkles className="sparkle-icon" size={20} />
                 <div>
                   <h4>Word of the Year</h4>
-                  <p>{aboutContent.wordOfYear}</p>
+                  <p>{churchInfo.wordOfYear}</p>
                 </div>
               </div>
 
@@ -399,7 +389,7 @@ const Home = () => {
                 </div>
                 <div className="info-text">
                   <h4>Location</h4>
-                  <p>Off Chitanda Road, opposite Hillside Primary School</p>
+                  <p>{churchInfo.address}</p>
                 </div>
               </div>
               <div className="info-item">
@@ -408,7 +398,7 @@ const Home = () => {
                 </div>
                 <div className="info-text">
                   <h4>Service Time</h4>
-                  <p>09:00 AM to 12:00 PM</p>
+                  <p>{churchInfo.serviceTime}</p>
                 </div>
               </div>
               <Link to="/contact" className="btn btn-primary mt-3">

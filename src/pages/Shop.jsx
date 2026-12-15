@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingBag, Heart, Eye, Search, X, Phone, Send, Check, Plus, Minus, User, MessageSquare, CheckCircle } from 'lucide-react';
-import { shopProducts, churchInfo } from '../data/content';
+import { ShoppingBag, Heart, Eye, Search, X, Phone, Send, Check, Plus, Minus, User, CheckCircle } from 'lucide-react';
+import { shopProducts } from '../data/content';
+import { usePublicCollection } from '../services/publicContent';
 import { submitOrder } from '../services/api';
 import './Shop.css';
 import heroImg from '../Products/shop-hero-photo.jpeg';
@@ -39,12 +40,27 @@ const productImages = {
   tote_rooted: toteRooted,
   bag_serving: bagServing,
   bag_rooted: bagRooted,
+  tshirt: govTShirt,
+  hoodie: hoodieServing,
+  pouch: pouchServing,
   skin: servingGodHoodie,
   cap: hoodieServing,
   wristband: servingGodHoodie,
 };
 
 const Shop = () => {
+  const remoteProducts = usePublicCollection('/products', 'products');
+  const paymentMode = usePublicCollection('/checkout', 'provider') || 'manual';
+  const paymentResult = new URLSearchParams(window.location.search).get('payment');
+  const products = remoteProducts
+    ? remoteProducts.filter(product => product.in_stock).map(product => ({
+      ...product, description: product.description || '',
+      colors: (product.colors || '').split(',').map(value => value.trim()).filter(Boolean),
+      sizes: (product.sizes || '').split(',').map(value => value.trim()).filter(Boolean),
+    }))
+    : shopProducts;
+  const [manualLink, setManualLink] = useState('');
+
   // Product browsing state
   const [showQuickView, setShowQuickView] = useState(null);
   const [wishlist, setWishlist] = useState([]);
@@ -56,7 +72,7 @@ const Shop = () => {
   const [selectedSize, setSelectedSize] = useState('');
   const [selectedColor, setSelectedColor] = useState('');
   const [quantity, setQuantity] = useState(1);
-  const [orderForm, setOrderForm] = useState({ name: '', phone: '' });
+  const [orderForm, setOrderForm] = useState({ name: '', phone: '', email: '' });
   const [errors, setErrors] = useState({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -66,11 +82,12 @@ const Shop = () => {
   // Open order form for a product
   const handleBuyNow = (product) => {
     setOrderProduct(product);
-    setSelectedSize(product.sizes[0]);
-    setSelectedColor(product.colors[0]);
+    setSelectedSize(product.sizes[0] || '');
+    setSelectedColor(product.colors[0] || '');
     setQuantity(1);
-    setOrderForm({ name: '', phone: '' });
+    setOrderForm({ name: '', phone: '', email: '' });
     setErrors({});
+    setApiError('');
     setIsSubmitted(false);
     setFormStep(1);
   };
@@ -93,53 +110,35 @@ const Shop = () => {
     if (!orderForm.name.trim()) e.name = 'Your name is required';
     if (!orderForm.phone.trim()) e.phone = 'Phone number is required';
     else if (!/^[\d\s+\-()]{7,}$/.test(orderForm.phone)) e.phone = 'Enter a valid phone number';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orderForm.email.trim())) e.email = 'Enter a valid email address';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  const buildWhatsAppMsg = () =>
-    `Hello GOV Shop! 👋\n\n` +
-    `🛍️ *Order Request*\n` +
-    `----------------------------\n` +
-    `*Product:* ${orderProduct.name}\n` +
-    `*Color:* ${selectedColor}\n` +
-    `*Size:* ${selectedSize}\n` +
-    `*Qty:* ${quantity}\n` +
-    `*Total:* K${orderProduct.price * quantity}\n` +
-    `----------------------------\n` +
-    `*Name:* ${orderForm.name}\n` +
-    `*Phone:* ${orderForm.phone}\n`;
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!validate()) return;
-
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!validate() || isSubmitting) return;
     setIsSubmitting(true);
     setApiError('');
-
-    // Always open WhatsApp regardless of backend status
-    const msg = buildWhatsAppMsg();
-
     try {
-      // Attempt to record order in backend (non-blocking)
-      await submitOrder({
-        product: { id: orderProduct.id, name: orderProduct.name, price: orderProduct.price },
-        color: selectedColor,
-        size: selectedSize,
-        quantity,
-        customer: { name: orderForm.name, phone: orderForm.phone }
+      const order = await submitOrder({
+        productId: orderProduct.id, color: selectedColor, size: selectedSize, quantity, customer: orderForm,
       });
-    } catch {
-      // Backend unavailable — still proceed to WhatsApp
+      if (order.provider !== 'manual' && order.url) {
+        window.location.assign(order.url);
+        return;
+      }
+      setManualLink(order.url || '');
+      setIsSubmitted(true);
+    } catch (error) {
+      setApiError(error.message);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    window.open(`https://wa.me/260573351036?text=${encodeURIComponent(msg)}`, '_blank');
-    setIsSubmitted(true);
-    setIsSubmitting(false);
   };
 
   // Filter & sort
-  const filteredProducts = shopProducts
+  const filteredProducts = products
     .filter(p =>
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.description.toLowerCase().includes(searchQuery.toLowerCase())
@@ -153,6 +152,9 @@ const Shop = () => {
 
   return (
     <div className="shop-page">
+      {paymentResult && <p role="status" className="container">
+        {paymentResult === 'paid' ? 'Payment confirmed. Thank you for your order!' : 'Payment is pending confirmation.'}
+      </p>}
       <Helmet>
         <title>GOV Shop – GOV Merchandise | Generation of Value</title>
         <meta name="description" content="Shop official Generation of Value (GOV) merchandise — hoodies, t-shirts, tote bags, notebooks, phone pouches and more. Represent the Kingdom with GOV apparel." />
@@ -216,7 +218,7 @@ const Shop = () => {
               >
                 <div className="product-image">
                   <img
-                    src={productImages[product.image]}
+                    src={productImages[product.image] || govTShirt}
                     alt={product.name}
                     className="product-img"
                   />
@@ -275,8 +277,8 @@ const Shop = () => {
               {[
                 { n: 1, title: 'Pick Your Item', desc: 'Browse and click "Buy Now" on what you love.' },
                 { n: 2, title: 'Fill Your Details', desc: 'Enter your name, phone, colour & size.' },
-                { n: 3, title: 'Send via WhatsApp', desc: 'Your order goes straight to our team.' },
-                { n: 4, title: 'Pay & Collect', desc: `Send payment to Mobile Money: ${churchInfo.phone}` },
+                { n: 3, title: 'Send your order', desc: 'Choose the available payment option at checkout.' },
+                { n: 4, title: 'Pay & Collect', desc: 'Follow the payment and collection instructions.' },
               ].map(s => (
                 <div key={s.n} className="order-step">
                   <div className="step-number">{s.n}</div>
@@ -314,7 +316,7 @@ const Shop = () => {
               <div className="quickview-content">
                 <div className="quickview-image-wrap">
                   <img
-                    src={productImages[showQuickView.image]}
+                    src={productImages[showQuickView.image] || govTShirt}
                     alt={showQuickView.name}
                     className="quickview-img"
                   />
@@ -384,8 +386,8 @@ const Shop = () => {
                   <div className="success-icon">
                     <CheckCircle size={56} />
                   </div>
-                  <h2>Order Sent! 🎉</h2>
-                  <p>Your order for <strong>{orderProduct.name}</strong> has been sent to our team via WhatsApp. We'll confirm your order and payment details shortly.</p>
+                  <h2>Order recorded</h2>
+                  <p>Your order for <strong>{orderProduct.name}</strong> is recorded and awaiting payment. {manualLink && <a href={manualLink} target="_blank" rel="noopener noreferrer">Open WhatsApp to arrange payment</a>}</p>
                   <div className="success-summary">
                     <div className="summary-row"><span>Item</span><span>{orderProduct.name}</span></div>
                     <div className="summary-row"><span>Colour</span><span>{selectedColor}</span></div>
@@ -403,7 +405,7 @@ const Shop = () => {
                   {/* Product preview strip */}
                   <div className="order-product-strip">
                     <img
-                      src={productImages[orderProduct.image]}
+                      src={productImages[orderProduct.image] || govTShirt}
                       alt={orderProduct.name}
                       className="order-product-thumb"
                     />
@@ -527,6 +529,12 @@ const Shop = () => {
                           </div>
                         )}
 
+                        <div className="form-group">
+                          <label htmlFor="order-email">Email for your receipt</label>
+                          <input id="order-email" type="email" autoComplete="email" required value={orderForm.email}
+                            onChange={event => setOrderForm({ ...orderForm, email: event.target.value })} />
+                          {errors.email && <span role="alert">{errors.email}</span>}
+                        </div>
                         <div className="form-step-actions-row">
                           <button 
                             type="button" 
@@ -537,12 +545,12 @@ const Shop = () => {
                           </button>
                           <button type="submit" className="btn btn-primary submit-order-btn flex-1" disabled={isSubmitting}>
                             <Send size={18} />
-                            {isSubmitting ? 'Processing...' : 'Send Order via WhatsApp'}
+                            {isSubmitting ? 'Processing...' : paymentMode === 'manual' ? 'Save order and continue to WhatsApp' : 'Continue to payment'}
                           </button>
                         </div>
 
                         <p className="order-note">
-                          This will open WhatsApp with your order details pre-filled. Our team will confirm payment instructions.
+                          {paymentMode === 'manual' ? 'After saving, open WhatsApp to arrange payment.' : 'A confirmation email will be sent once payment is verified.'}
                         </p>
                       </>
                     )}

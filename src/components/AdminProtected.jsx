@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, Mail, Eye, EyeOff, ArrowRight, CheckCircle, XCircle, Loader } from 'lucide-react';
 import './Login.css';
 
-const API_URL = import.meta.env.VITE_API_URL || '/api';
+import { API_URL } from '../services/api';
 
 const AdminProtected = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(() => !!sessionStorage.getItem('gov_admin_token'));
@@ -47,7 +47,7 @@ const LoginPage = ({ onLogin }) => {
         setError(data.error || 'Invalid credentials');
       }
     } catch {
-      setError('Unable to connect to server. Please start the backend server.');
+      setError('Unable to connect to server. Please try again later.');
     }
 
     setIsLoading(false);
@@ -78,7 +78,7 @@ const LoginPage = ({ onLogin }) => {
         setError(data.error || 'Failed to send reset code');
       }
     } catch {
-      setError('Unable to connect to server. Please start the backend server.');
+      setError('Unable to connect to server. Please try again later.');
     }
 
     setIsLoading(false);
@@ -93,8 +93,8 @@ const LoginPage = ({ onLogin }) => {
       return;
     }
 
-    if (resetData.newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (resetData.newPassword.length < 12) {
+      setError('Password must be at least 12 characters');
       return;
     }
 
@@ -116,7 +116,7 @@ const LoginPage = ({ onLogin }) => {
       if (response.ok) {
         setSuccess('Password reset successful! You can now login.');
         setStep('login');
-        setLoginData(prev => ({ ...prev, username: 'admin' }));
+        setLoginData(prev => ({ ...prev, password: '' }));
         setResetData({ email: '', code: '', newPassword: '', confirmPassword: '' });
       } else {
         setError(data.error || 'Invalid or expired code');

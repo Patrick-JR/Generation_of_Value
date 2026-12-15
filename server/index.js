@@ -1,283 +1,190 @@
-import 'dotenv/config';
 import express from 'express';
-import cors from 'cors';
-import bcrypt from 'bcryptjs';
+import { hashPassword, matchesPassword } from './passwords.js';
 import jwt from 'jsonwebtoken';
-import nodemailer from 'nodemailer';
-import path from 'path';
-import { createServer as createViteServer } from 'vite';
-import prisma from './prismaClient.js';
+import { createHash, createHmac, randomInt } from 'node:crypto';
+import { sendEmail } from './mail.js';
+import {
+  clean, createOrder, customersCsv, httpError, markPaid, minorUnits, orderFilter, orderItems,
+  salesCsv, sendReceipt, summarizeSales, validEmail, validFlutterwaveSignature, verifyFlutterwave,
+} from './sales.js';
 
-const app = express();
-const PORT = process.env.PORT || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'gov-secret-key-change-in-production';
-
-// Email configuration
-const EMAIL_HOST = process.env.EMAIL_HOST || 'smtp.gmail.com';
-const EMAIL_PORT = process.env.EMAIL_PORT || 587;
-const EMAIL_USER = process.env.EMAIL_USER || '';
-const EMAIL_PASS = process.env.EMAIL_PASS || '';
-
-// Create email transporter
-let transporter = null;
-if (EMAIL_USER && EMAIL_PASS) {
-  transporter = nodemailer.createTransport({
-    host: EMAIL_HOST,
-    port: parseInt(EMAIL_PORT),
-    secure: EMAIL_PORT == 465,
-    auth: {
-      user: EMAIL_USER,
-      pass: EMAIL_PASS
-    }
-  });
-  console.log('📧 Email configured and ready');
-} else {
-  console.log('📧 Email not configured (set EMAIL_USER and EMAIL_PASS env vars)');
+function productData(input) {
+  const name = clean(input.name);
+  const price = Number(input.price);
+  if (!name || !Number.isFinite(price) || price <= 0 || price > 1000000) throw httpError(400, 'Enter a valid name and price.');
+  return {
+    name, price: minorUnits(price) / 100, description: clean(input.description, 4000),
+    category: clean(input.category), sizes: clean(input.sizes), colors: clean(input.colors),
+    image: clean(input.image), inStock: input.in_stock === false || input.in_stock === 0 ? 0 : 1,
+  };
 }
 
-// Database Seeding
-async function seedDatabase() {
-  try {
-    // Seed default admin if not exists
-    const adminCount = await prisma.adminUser.count({ where: { username: 'admin' } });
-    if (adminCount === 0) {
-      const hashedPassword = bcrypt.hashSync('1234', 10);
-      await prisma.adminUser.create({
-        data: { username: 'admin', password: hashedPassword, email: 'govpccmateroyouth@gmail.com' }
-      });
-      console.log('✅ Default admin created (admin/1234)');
-    }
-
-    // Seed default settings if not exists
-    const settingsCount = await prisma.setting.count();
-    if (settingsCount === 0) {
-      await prisma.setting.create({
-        data: {
-          churchName: 'Generation of Value',
-          tagline: 'Raising a Victorious Generation',
-          address: 'Praise Christian Centre, Matero, Lusaka, Zambia',
-          phone: '+260 97 335 1036',
-          email: 'govpccmateroyouth@gmail.com',
-          whatsapp: 'https://wa.me/260973351036',
-          serviceTimes: 'Sundays 08:00 AM - 12:00 PM\nWednesdays 18:00 PM - 20:00 PM',
-          declaration: 'We are Generation of Value - A holy nation, a royal priesthood, a peculiar people who declare the praises of Him who called us out of darkness into His marvelous light.',
-          vision: "To raise a generation of young people who walk in divine purpose, integrity, and excellence, impacting their communities for God's Kingdom.",
-          mission: 'Equip, Empower, and Deploy young people to fulfill their God-given potential through mentorship, discipleship, and practical ministry experience.',
-          wordOfYear: 'EXCELLENCE'
-        }
-      });
-      console.log('✅ Settings seeded');
-    }
-
-    // Seed products if empty
-    const productsCount = await prisma.product.count();
-    if (productsCount === 0) {
-      const products = [
-        { name: 'GOV T-Shirt', description: 'Premium cotton t-shirt with embroidered GOV logo', price: 150, category: 'Apparel', sizes: 'S,M,L,XL,XXL', colors: 'Black,White,Navy' },
-        { name: 'GOV Hoodie', description: 'Comfortable hoodie with embroidered logo', price: 280, category: 'Apparel', sizes: 'S,M,L,XL,XXL', colors: 'Black,Grey' },
-        { name: 'GOV Cap', description: 'Adjustable cap with embroidered GOV logo', price: 80, category: 'Accessories', sizes: 'One Size', colors: 'Black,Navy' },
-        { name: 'GOV Wristband', description: 'Silicone wristband with embossed logo', price: 30, category: 'Accessories', sizes: 'One Size', colors: 'Gold,Black' },
-        { name: 'GOV Pouch', description: 'Drawstring bag for carrying essentials', price: 60, category: 'Bags', sizes: 'One Size', colors: 'Black,Navy' },
-        { name: 'GOV Skin', description: 'Long sleeve undershirt for layering', price: 120, category: 'Apparel', sizes: 'S,M,L,XL', colors: 'Black,White' }
-      ];
-      for (const p of products) {
-        await prisma.product.create({ data: p });
-      }
-      console.log('✅ Products seeded');
-    }
-
-    // Seed events if empty
-    const eventsCount = await prisma.event.count();
-    if (eventsCount === 0) {
-      const events = [
-        { title: 'Youth Sunday', description: 'Our special monthly service led entirely by the youth.', date: '2026-07-19', time: '08:00 AM', location: 'Praise Christian Centre Matero', category: 'Service', highlight: 1 },
-        { title: 'Youth Worship Night', description: 'An evening of intense worship, prayers, and fellowship.', date: '2026-07-25', time: '06:00 PM', location: 'Praise Christian Centre Matero', category: 'Worship', highlight: 0 },
-        { title: 'Month of Prayer - July', description: 'Join us for 31 days of focused prayer and fasting.', date: '2026-07-01', time: 'All Day', location: 'Various', category: 'Prayer', highlight: 0 }
-      ];
-      for (const e of events) {
-        await prisma.event.create({ data: e });
-      }
-      console.log('✅ Events seeded');
-    }
-
-    // Seed carousel slides
-    const slidesCount = await prisma.carouselSlide.count();
-    if (slidesCount === 0) {
-      const slides = [
-        { title: 'Generation of Value', subtitle: 'Raising a Victorious Generation', ctaText: 'Join Us', ctaLink: '/contact', orderNum: 1 },
-        { title: 'Youth Sunday', subtitle: 'Every 3rd Sunday of the Month', ctaText: 'Learn More', ctaLink: '/events', orderNum: 2 },
-        { title: 'GOV Merchandise', subtitle: 'Represent the Movement', ctaText: 'Shop Now', ctaLink: '/shop', orderNum: 3 }
-      ];
-      for (const s of slides) {
-        await prisma.carouselSlide.create({ data: s });
-      }
-      console.log('✅ Carousel slides seeded');
-    }
-  } catch (err) {
-    console.error('Seeding error:', err);
-  }
+function eventData(input) {
+  if (!clean(input.title) || !clean(input.date)) throw httpError(400, 'Enter the event title and date.');
+  return {
+    title: clean(input.title), date: clean(input.date), description: clean(input.description, 4000),
+    time: clean(input.time), location: clean(input.location), category: clean(input.category),
+    highlight: input.highlight ? 1 : 0,
+  };
 }
-seedDatabase();
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-
-// Auth middleware
-const authenticate = (req, res, next) => {
-  const token = req.headers.authorization?.split(' ')[1];
-  if (!token) return res.status(401).json({ error: 'No token provided' });
-
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.adminId = decoded.id;
+export function createApi(database, env) {
+  const app = express();
+  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must contain at least 32 characters');
+  if (env.TRUST_CLOUDFLARE === 'true') app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use('/api', (_req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid token' });
-  }
-};
-
-// Send email function
-async function sendEmail(to, subject, html) {
-  if (!transporter) {
-    console.log('📧 [DEMO] Email would be sent to:', to);
-    console.log('📧 Subject:', subject);
-    return { demo: true };
-  }
-  try {
-    await transporter.sendMail({ from: `"GOV Admin" <${EMAIL_USER}>`, to, subject, html });
-    console.log('✅ Email sent to:', to);
-    return { success: true };
-  } catch (error) {
-    console.error('❌ Email error:', error.message);
-    return { error: error.message };
-  }
-}
-
-// ==================== AUTH ROUTES ====================
-app.post('/api/auth/login', async (req, res) => {
-  try {
-    const { username, password } = req.body;
-    const user = await prisma.adminUser.findUnique({ where: { username } });
-    if (!user || !bcrypt.compareSync(password, user.password)) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-    const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '24h' });
-    res.json({ token, user: { id: user.id, username: user.username, email: user.email } });
-  } catch (err) {
-    console.error('Login error:', err);
-    res.status(500).json({ error: 'Login failed' });
-  }
-});
-
-app.post('/api/auth/forgot-password', async (req, res) => {
-  try {
-    const { email } = req.body;
-    const user = await prisma.adminUser.findFirst({ where: { email } });
-    if (!user) return res.json({ message: 'If that email exists, a reset code has been sent.' });
-
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-
-    await prisma.passwordResetCode.create({ data: { email, code, expiresAt } });
-
-    const emailResult = await sendEmail(email, 'GOV Admin - Password Reset Code', `
-      <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
-        <h2>Password Reset Request</h2>
-        <p>Your reset code: <strong>${code}</strong></p>
-        <p>This code expires in 15 minutes.</p>
-      </div>
-    `);
-    if (emailResult.demo) console.log(`🔑 Reset code for ${email}: ${code}`);
-    res.json({ message: 'Reset code sent to your email.' });
-  } catch (err) {
-    console.error('Forgot password error:', err);
-    res.status(500).json({ error: 'Failed to process request' });
-  }
-});
-
-app.post('/api/auth/verify-reset-code', async (req, res) => {
-  try {
-    const { email, code, newPassword } = req.body;
-    const resetRecord = await prisma.passwordResetCode.findFirst({
-      where: { email, code, used: 0, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: 'desc' }
+  });
+  app.use((req, res, next) => {
+    req.db = typeof database === 'function' ? database() : database;
+    if (typeof database === 'function') res.once('finish', () => {
+      req.db.$disconnect().catch(() => console.error('GOV database disconnect failed'));
     });
-    if (!resetRecord) return res.status(400).json({ error: 'Invalid or expired code' });
+    next();
+  });
+  app.use(express.json({
+    limit: '32kb',
+    verify(req, _res, buffer) { req.rawBody = buffer; },
+  }));
 
-    const hashedPassword = bcrypt.hashSync(newPassword, 10);
-    await prisma.adminUser.updateMany({ where: { email }, data: { password: hashedPassword } });
-    await prisma.passwordResetCode.update({ where: { id: resetRecord.id }, data: { used: 1 } });
-    res.json({ message: 'Password reset successful!' });
-  } catch (err) {
-    console.error('Verify code error:', err);
-    res.status(500).json({ error: 'Failed to reset password' });
-  }
-});
-
-app.get('/api/auth/me', authenticate, async (req, res) => {
-  try {
-    const user = await prisma.adminUser.findUnique({
-      where: { id: req.adminId }, select: { id: true, username: true, email: true }
-    });
-    if (user) res.json(user);
-    else res.status(404).json({ error: 'User not found' });
-  } catch {
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
-// ==================== DASHBOARD ROUTES ====================
-app.get('/api/dashboard/stats', authenticate, async (req, res) => {
-  try {
-    const totalMembers = await prisma.membership.count();
-    const pendingMembers = await prisma.membership.count({ where: { status: 'pending' } });
-    const totalOrders = await prisma.order.count();
-    const pendingOrders = await prisma.order.count({ where: { status: 'pending' } });
-    const totalProducts = await prisma.product.count();
-    const totalEvents = await prisma.event.count();
-
-    const recentMemberships = await prisma.membership.findMany({ orderBy: { createdAt: 'desc' }, take: 5 });
-
-    const monthlyData = [];
-    for (let i = 5; i >= 0; i--) {
-      const date = new Date();
-      date.setMonth(date.getMonth() - i);
-      const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
-      const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59);
-
-      const members = await prisma.membership.count({ where: { createdAt: { gte: monthStart, lte: monthEnd } } });
-      const orders = await prisma.order.count({ where: { createdAt: { gte: monthStart, lte: monthEnd } } });
-
-      monthlyData.push({ month: date.toLocaleString('default', { month: 'short' }), members, orders });
+  const identify = req => {
+    try {
+      const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+      return token && jwt.verify(token, env.JWT_SECRET, { algorithm: 'HS256', algorithms: ['HS256'], issuer: 'gov' });
+    } catch {
+      return null;
     }
-    const popularProducts = await prisma.product.findMany({ take: 5 });
+  };
 
+  const authenticate = (req, res, next) => {
+    const session = identify(req);
+    if (!session?.id) return res.status(401).json({ error: 'Sign in again to continue.' });
+    req.adminId = session.id;
+    next();
+  };
+
+  const limit = (scope, max, seconds) => async (req, res, next) => {
+    const source = env.TRUST_CLOUDFLARE === 'true' ? (req.get('cf-connecting-ip') || req.ip) : req.ip;
+    const actor = createHash('sha256').update(String(source)).digest('hex');
+    const now = Date.now();
+    const slot = Math.floor(now / (seconds * 1000));
+    const window = await req.db.rateLimit.upsert({
+      where: { key: `${scope}:${actor}:${slot}` },
+      create: { key: `${scope}:${actor}:${slot}`, expiresAt: new Date((slot + 1) * seconds * 1000) },
+      update: { hits: { increment: 1 } },
+    });
+    if (window.hits > max) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+    next();
+  };
+
+  const queueReceipt = async (db, order) => {
+    try {
+      await sendReceipt(db, env, order);
+    } catch {
+      console.error('GOV receipt delivery failed for order', order?.id);
+    }
+  };
+
+  app.post('/api/auth/login', limit('login', 8, 600), async (req, res) => {
+    const username = clean(req.body.username);
+    const password = clean(req.body.password, 200);
+    if (!username || !password) throw httpError(400, 'Enter your username and password.');
+    const user = await req.db.adminUser.findUnique({ where: { username } });
+    if (!user || !(await matchesPassword(password, user.password))) throw httpError(401, 'Invalid credentials.');
+    res.json({ token: jwt.sign({ id: user.id }, env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '8h', issuer: 'gov' }) });
+  });
+
+  const codeDigest = (email, code) => createHmac('sha256', env.JWT_SECRET).update(`${email}:${code}`).digest('hex');
+
+  app.post('/api/auth/forgot-password', limit('reset-send', 4, 900), async (req, res) => {
+    const email = clean(req.body.email, 254).toLowerCase();
+    const user = validEmail(email) && await req.db.adminUser.findFirst({ where: { email } });
+    if (user) {
+      const code = String(randomInt(100000, 1000000));
+      const record = await req.db.passwordResetCode.create({
+        data: { email, code: codeDigest(email, code), expiresAt: new Date(Date.now() + 15 * 60_000) },
+      });
+      try {
+        await sendEmail(env, email, 'GOV admin password reset', `Your GOV reset code is ${code}. It expires in 15 minutes.`);
+      } catch {
+        await req.db.passwordResetCode.delete({ where: { id: record.id } });
+        console.error('GOV reset email delivery failed');
+      }
+    }
+    res.json({ message: 'If that email is registered, a reset code will be sent.' });
+  });
+
+  app.post('/api/auth/verify-reset-code', limit('reset-verify', 8, 900), async (req, res) => {
+    const email = clean(req.body.email, 254).toLowerCase();
+    const code = clean(req.body.code);
+    const password = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+    if (!validEmail(email) || !/^\d{6}$/.test(code) || password.length < 12 || Buffer.byteLength(password) > 72) {
+      throw httpError(400, 'Enter a valid reset code and a password of at least 12 characters (maximum 72 bytes).');
+    }
+    const hash = await hashPassword(password);
+    const rows = await req.db.$queryRaw`
+      WITH reset AS (
+        UPDATE "password_reset_codes" SET "used" = 1
+        WHERE id = (SELECT id FROM "password_reset_codes"
+          WHERE email = ${email} AND code = ${codeDigest(email, code)} AND used = 0 AND "expires_at" > NOW()
+          ORDER BY id DESC LIMIT 1)
+        AND used = 0 RETURNING email
+      )
+      UPDATE "admin_users" SET password = ${hash} FROM reset WHERE "admin_users".email = reset.email
+      RETURNING "admin_users".id
+    `;
+    if (!rows.length) throw httpError(400, 'Invalid or expired code.');
+    res.json({ message: 'Password reset successfully.' });
+  });
+
+  app.get('/api/auth/me', authenticate, async (req, res) => {
+    const user = await req.db.adminUser.findUnique({
+      where: { id: req.adminId }, select: { id: true, username: true, email: true },
+    });
+    if (!user) return res.sendStatus(404);
+    res.json(user);
+  });
+
+  app.get('/api/dashboard/stats', authenticate, async (req, res) => {
+    const where = orderFilter(req.query);
+    const [memberships, pendingMemberships, products, activeEvents, recent, orders, memberDates] = await Promise.all([
+      req.db.membership.count({ where: { status: { not: 'contact' } } }),
+      req.db.membership.count({ where: { status: 'pending' } }),
+      req.db.product.count(),
+      req.db.event.count(),
+      req.db.membership.findMany({ orderBy: { createdAt: 'desc' }, take: 5 }),
+      req.db.order.findMany({ where }),
+      req.db.membership.findMany({ where: { status: { not: 'contact' } }, select: { createdAt: true } }),
+    ]);
+    const sales = summarizeSales(orders);
+    const monthKey = date => new Date(date.getTime() + 7200_000).toISOString().slice(0, 7);
+    const today = new Date(Date.now() + 7200_000);
+    const lastMonth = req.query.to ? new Date(req.query.to + 'T12:00:00Z') : today;
+    const months = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(lastMonth.getUTCFullYear(), lastMonth.getUTCMonth() + i - 5, 1)).toISOString().slice(0, 7));
+    const popularity = new Map();
+    for (const order of orders.filter(row => row.paidAt && row.status !== 'refunded')) {
+      for (const item of orderItems(order)) {
+        popularity.set(item.name, (popularity.get(item.name) || 0) + item.quantity);
+      }
+    }
     res.json({
-      totalMembers,
-      pendingMembers,
-      totalOrders,
-      pendingOrders,
-      totalProducts,
-      totalEvents,
-      recentMemberships: recentMemberships.map(m => ({
-        ...m,
-        full_name: m.name || m.full_name || '',
-        location: m.location || 'Lusaka',
-        created_at: m.createdAt || m.created_at || new Date().toISOString()
+      stats: { memberships, pendingMemberships, products, events: activeEvents, totalOrders: orders.length,
+        pendingOrders: sales.pendingOrders, paidOrders: sales.paidOrders, totalRevenue: sales.grossMinor / 100,
+        refunded: sales.refundedMinor / 100 },
+      membershipByMonth: months.map(month => ({ month, count: memberDates.filter(row => monthKey(row.createdAt) === month).length })),
+      ordersByMonth: months.map(month => ({
+        month, revenue: summarizeSales(orders.filter(row => row.paidAt && monthKey(row.paidAt) === month)).grossMinor / 100,
       })),
-      monthlyData,
-      popularProducts
+      recentMemberships: recent.map(row => ({ ...row, full_name: row.name, created_at: row.createdAt })),
+      popularProducts: [...popularity].sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([name, sold], index) => ({ id: index, name, sold, order_count: sold })),
     });
-  } catch (err) {
-    console.error('Dashboard stats error:', err);
-    res.status(500).json({ error: 'Failed to fetch dashboard stats' });
-  }
-});
-
+  });
 // ==================== MEMBERSHIP ROUTES ====================
 app.get('/api/memberships', authenticate, async (req, res) => {
-  const memberships = await prisma.membership.findMany({ orderBy: { createdAt: 'desc' } });
+  const memberships = await req.db.membership.findMany({ orderBy: { createdAt: 'desc' } });
   const mapped = memberships.map(m => ({
     ...m,
     full_name: m.name || m.full_name || '',
@@ -287,17 +194,17 @@ app.get('/api/memberships', authenticate, async (req, res) => {
   res.json({ memberships: mapped, success: true });
 });
 app.put('/api/memberships/:id', authenticate, async (req, res) => {
-  await prisma.membership.update({ where: { id: Number(req.params.id) }, data: { status: req.body.status } });
+  await req.db.membership.update({ where: { id: Number(req.params.id) }, data: { status: req.body.status } });
   res.json({ success: true });
 });
 app.delete('/api/memberships/:id', authenticate, async (req, res) => {
-  await prisma.membership.delete({ where: { id: Number(req.params.id) } });
+  await req.db.membership.delete({ where: { id: Number(req.params.id) } });
   res.json({ success: true });
 });
 
 // ==================== PRODUCTS ROUTES ====================
 app.get('/api/products', async (req, res) => {
-  const products = await prisma.product.findMany({ orderBy: { createdAt: 'desc' } });
+  const products = await req.db.product.findMany({ orderBy: { id: 'asc' } });
   const mapped = products.map(p => ({
     ...p,
     in_stock: p.inStock ?? 1,
@@ -306,234 +213,209 @@ app.get('/api/products', async (req, res) => {
   res.json({ products: mapped, success: true });
 });
 app.post('/api/products', authenticate, async (req, res) => {
-  const { name, description, price, category, sizes, colors, in_stock } = req.body;
-  const product = await prisma.product.create({ data: { name, description, price, category, sizes, colors, inStock: in_stock ? 1 : 0 } });
+  const data = productData(req.body);
+  const product = await req.db.product.create({ data });
   res.json(product);
 });
 app.put('/api/products/:id', authenticate, async (req, res) => {
-  const { name, description, price, category, sizes, colors, in_stock } = req.body;
-  await prisma.product.update({
+  const data = productData(req.body);
+  await req.db.product.update({
     where: { id: Number(req.params.id) },
-    data: { name, description, price, category, sizes, colors, inStock: in_stock ? 1 : 0 }
+    data
   });
   res.json({ success: true });
 });
 app.delete('/api/products/:id', authenticate, async (req, res) => {
-  await prisma.product.delete({ where: { id: Number(req.params.id) } });
+  await req.db.product.delete({ where: { id: Number(req.params.id) } });
   res.json({ success: true });
 });
 
 // ==================== EVENTS ROUTES ====================
 app.get('/api/events', async (req, res) => {
-  const events = await prisma.event.findMany({ orderBy: { date: 'asc' } });
+  const events = await req.db.event.findMany({ orderBy: { id: 'asc' } });
   const mapped = events.map(e => ({
     ...e,
+    ...e.details,
+    isPast: e.past || (Number.isFinite(Date.parse(e.date)) && new Date(e.date).getTime() < Date.now() - 86400_000),
     created_at: e.createdAt || e.created_at || new Date().toISOString()
   }));
   res.json({ events: mapped, success: true });
 });
 app.post('/api/events', authenticate, async (req, res) => {
-  const { title, description, date, time, location, category, highlight } = req.body;
-  const event = await prisma.event.create({ data: { title, description, date, time, location, category, highlight: highlight ? 1 : 0 } });
+  const data = eventData(req.body);
+  const event = await req.db.event.create({ data });
   res.json(event);
 });
 app.put('/api/events/:id', authenticate, async (req, res) => {
-  const { title, description, date, time, location, category, highlight } = req.body;
-  await prisma.event.update({
+  const data = eventData(req.body);
+  await req.db.event.update({
     where: { id: Number(req.params.id) },
-    data: { title, description, date, time, location, category, highlight: highlight ? 1 : 0 }
+    data
   });
   res.json({ success: true });
 });
 app.delete('/api/events/:id', authenticate, async (req, res) => {
-  await prisma.event.delete({ where: { id: Number(req.params.id) } });
+  await req.db.event.delete({ where: { id: Number(req.params.id) } });
   res.json({ success: true });
 });
 
-// ==================== ORDERS ROUTES ====================
+
 app.get('/api/orders', authenticate, async (req, res) => {
-  const orders = await prisma.order.findMany({ orderBy: { createdAt: 'desc' } });
-  const mapped = orders.map(o => ({
-    ...o,
-    created_at: o.createdAt || o.created_at || new Date().toISOString()
-  }));
-  res.json({ orders: mapped, success: true });
+  const orders = await req.db.order.findMany({ where: orderFilter(req.query), orderBy: { createdAt: 'desc' } });
+  res.json({ orders: orders.map(order => ({
+    id: order.id, customer_name: order.name, customer_phone: order.phone, email: order.email,
+    total_amount: order.totalMinor == null ? order.total : order.totalMinor / 100,
+    refunded_amount: order.refundedMinor / 100, status: order.status, items: orderItems(order),
+    created_at: order.createdAt, paid_at: order.paidAt, provider: order.provider,
+    receipt_sent_at: order.receiptSentAt,
+  })), success: true });
 });
-app.post('/api/orders', async (req, res) => {
-  try {
-    const { name, phone, items, total } = req.body; // Adjusted this to expect typical order format
-    const order = await prisma.order.create({
-      data: { name, phone, items: typeof items === 'string' ? items : JSON.stringify(items), total }
-    });
-    res.json({ success: true, order });
-  } catch {
-    res.status(500).json({ error: 'Order failed' });
+app.post('/api/orders', limit('order', 25, 600), async (req, res) => {
+  const origin = env.TRUST_CLOUDFLARE === 'true' ? req.get('x-gov-origin') : `${req.protocol}://${req.get('host')}`;
+  res.status(201).json(await createOrder(req.db, env, req.body, origin));
+});
+app.post('/api/orders/:id/paid', authenticate, async (req, res) => {
+  const id = Number(req.params.id);
+  const order = await markPaid(req.db, id, 'manual', `manual-${id}`);
+  await queueReceipt(req.db, order);
+  res.json({ success: true });
+});
+app.post('/api/orders/:id/refund-records', authenticate, async (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Number(req.body.amount);
+  const refundedMinor = minorUnits(amount);
+  const order = await req.db.order.findUnique({ where: { id } });
+  if (!order?.paidAt || !Number.isSafeInteger(refundedMinor) || amount <= 0 ||
+      refundedMinor < order.refundedMinor || refundedMinor > order.totalMinor) {
+    throw httpError(400, 'Enter the cumulative refunded amount, up to the amount paid.');
   }
-});
-app.put('/api/orders/:id', authenticate, async (req, res) => {
-  await prisma.order.update({ where: { id: Number(req.params.id) }, data: { status: req.body.status } });
+  const result = await req.db.order.updateMany({
+    where: { id, refundedMinor: order.refundedMinor },
+    data: { refundedMinor, status: refundedMinor === order.totalMinor ? 'refunded' : 'paid' },
+  });
+  if (!result.count) throw httpError(409, 'The refund record changed. Reload and try again.');
   res.json({ success: true });
 });
-app.delete('/api/orders/:id', authenticate, async (req, res) => {
-  await prisma.order.delete({ where: { id: Number(req.params.id) } });
-  res.json({ success: true });
+for (const [name, exportRows] of [['sales', salesCsv], ['customers', customersCsv]]) {
+  app.get(`/api/reports/${name}.csv`, authenticate, async (req, res) => {
+    const orders = await req.db.order.findMany({ where: orderFilter(req.query), orderBy: { createdAt: 'desc' } });
+    res.attachment(`gov-${name}.csv`).type('text/csv').send(exportRows(orders));
+  });
+}
+app.get('/api/checkout', (_req, res) => res.json({ provider: env.PAYMENT_PROVIDER || 'manual' }));
+app.post('/api/payments/flutterwave/webhook', async (req, res) => {
+  if (!validFlutterwaveSignature(req.rawBody, req.get('flutterwave-signature'), env.FLUTTERWAVE_WEBHOOK_SECRET)) {
+    return res.sendStatus(401);
+  }
+  if (req.body.event === 'charge.completed' && req.body.data?.id) {
+    await queueReceipt(req.db, await verifyFlutterwave(req.db, env, req.body.data.id));
+  }
+  return res.sendStatus(200);
+});
+app.get('/api/payments/flutterwave/return', limit('payment-return', 30, 300), async (req, res) => {
+  let status = 'pending';
+  if (req.query.transaction_id) {
+    const order = await verifyFlutterwave(req.db, env, req.query.transaction_id);
+    if (order?.paidAt) {
+      status = 'paid';
+      await queueReceipt(req.db, order);
+    }
+  }
+  res.redirect(303, `/shop?payment=${status}`);
 });
 
 // ==================== SETTINGS ROUTES ====================
 app.get('/api/settings', async (req, res) => {
-  const settings = await prisma.setting.findUnique({ where: { id: 1 } });
-  const s = settings || {};
-  res.json({
-    settings: {
-      ...s,
-      church_name: s.churchName || s.church_name || 'Generation of Value',
-      service_times: s.serviceTimes || s.service_times || 'Sunday: 08:00 - 13:00',
-      word_of_year: s.wordOfYear || s.word_of_year || 'Year of Great Grace'
-    },
-    ...s,
-    church_name: s.churchName || s.church_name || 'Generation of Value',
-    service_times: s.serviceTimes || s.service_times || 'Sunday: 08:00 - 13:00',
-    word_of_year: s.wordOfYear || s.word_of_year || 'Year of Great Grace'
-  });
+  const settings = await req.db.setting.findUnique({ where: { id: 1 } });
+  res.json({ settings: settings ? {
+    ...settings, church_name: settings.churchName, service_time: settings.serviceTimes,
+    word_of_year: settings.wordOfYear,
+  } : {} });
 });
 app.put('/api/settings', authenticate, async (req, res) => {
-  const { church_name, tagline, address, phone, email, whatsapp, service_times, declaration, vision, mission, word_of_year } = req.body;
-  await prisma.setting.upsert({
+  const { church_name, tagline, address, phone, email, whatsapp, service_time, declaration, vision, mission, word_of_year } = req.body;
+  await req.db.setting.upsert({
     where: { id: 1 },
-    update: { churchName: church_name, tagline, address, phone, email, whatsapp, serviceTimes: service_times, declaration, vision, mission, wordOfYear: word_of_year },
-    create: { id: 1, churchName: church_name, tagline, address, phone, email, whatsapp, serviceTimes: service_times, declaration, vision, mission, wordOfYear: word_of_year }
+    update: { churchName: church_name, tagline, address, phone, email, whatsapp, serviceTimes: service_time, declaration, vision, mission, wordOfYear: word_of_year },
+    create: { id: 1, churchName: church_name, tagline, address, phone, email, whatsapp, serviceTimes: service_time, declaration, vision, mission, wordOfYear: word_of_year }
   });
   res.json({ success: true });
 });
 
 // ==================== CAROUSEL ROUTES ====================
 app.get('/api/carousel', async (req, res) => {
-  const slides = await prisma.carouselSlide.findMany({ where: { active: 1 }, orderBy: { orderNum: 'asc' } });
+  if (req.query.all === '1' && !identify(req)) return res.sendStatus(401);
+  const slides = await req.db.carouselSlide.findMany({ where: req.query.all === '1' ? {} : { active: 1 }, orderBy: { orderNum: 'asc' } });
   const mapped = slides.map(s => ({
     ...s,
     cta_text: s.ctaText || s.cta_text || '',
-    cta_link: s.ctaLink || s.cta_link || ''
+    cta_link: s.ctaLink || s.cta_link || '',
+    order_num: s.orderNum
   }));
   res.json({ slides: mapped, success: true });
 });
-app.put('/api/carousel', authenticate, async (req, res) => {
-  const { slides } = req.body;
-  await prisma.carouselSlide.updateMany({ data: { active: 0 } });
-  if (slides && slides.length > 0) {
-    for (let i = 0; i < slides.length; i++) {
-      const slide = slides[i];
-      if (slide.id) {
-        await prisma.carouselSlide.upsert({
-          where: { id: slide.id },
-          update: { title: slide.title, subtitle: slide.subtitle, ctaText: slide.cta_text, ctaLink: slide.cta_link, orderNum: i, active: 1 },
-          create: { id: slide.id, title: slide.title, subtitle: slide.subtitle, ctaText: slide.cta_text, ctaLink: slide.cta_link, orderNum: i, active: 1 }
-        });
-      }
-    }
+app.put('/api/carousel/:id', authenticate, async (req, res) => {
+  const { title, subtitle, description, cta_text, cta_link, secondaryText, secondaryLink, active } = req.body;
+  const safeLink = value => typeof value === 'string' && /^\/(?![\/\\])/.test(value);
+  if (!clean(title) || (cta_link && !safeLink(cta_link)) || (secondaryLink && !safeLink(secondaryLink))) {
+    throw httpError(400, 'Provide a title and valid site-relative links.');
   }
+  await req.db.carouselSlide.update({
+    where: { id: Number(req.params.id) },
+    data: { title, subtitle, description, ctaText: cta_text, ctaLink: cta_link, secondaryText, secondaryLink,
+      ...(typeof active === 'boolean' && { active: active ? 1 : 0 }) },
+  });
   res.json({ success: true });
 });
 
-// ==================== CONTACT FORM (PUBLIC) ====================
-app.post('/api/contact', async (req, res) => {
-  try {
-    const { name, email, phone, subject, message } = req.body;
-    await prisma.membership.create({ data: { name, email, phone, message, status: 'contact' } });
-    const admin = await prisma.adminUser.findFirst();
-    if (admin && admin.email) {
-      await sendEmail(admin.email, `New Contact: ${subject || 'GOV Website'}`, `
-        <h2>New Contact Form Submission</h2><p><strong>Name:</strong> ${name}</p><p><strong>Email:</strong> ${email}</p><p><strong>Phone:</strong> ${phone || 'N/A'}</p><p><strong>Message:</strong> ${message}</p>
-      `);
-    }
-    res.json({ success: true });
-  } catch {
-    res.status(500).json({ error: 'Failed to submit contact form' });
+  for (const [type, subject] of [['contact', 'New GOV contact message'], ['membership', 'New GOV application'],
+    ['mystery', 'New anonymous GOV note'], ['feedback', 'New GOV feedback']]) {
+    app.post(`/api/${type}`, limit(type, 10, 600), async (req, res) => {
+      const { message, name, email, phone, age } = req.body;
+      const anonymous = type === 'mystery' || type === 'feedback';
+      const text = clean(message, 10000);
+      if (!text && type !== 'membership') throw httpError(400, 'Enter a message.');
+      if (!anonymous && (!clean(name) || (email && !validEmail(clean(email, 254))))) {
+        throw httpError(400, 'Enter a valid name and email.');
+      }
+      const settings = await req.db.setting.findUnique({ where: { id: 1 } });
+      const recipient = settings?.email || env.MINISTRY_EMAIL;
+      const body = anonymous ? text : [
+        `Name: ${clean(name)}`, `Email: ${clean(email, 254)}`, `Phone: ${clean(phone, 40)}`,
+        clean(req.body.subject), text,
+      ].filter(Boolean).join('\n');
+      try {
+        await sendEmail(env, recipient, subject, body);
+      } catch {
+        throw httpError(503, 'The message could not be sent. Please try again later.');
+      }
+      if (!anonymous) {
+        await req.db.membership.create({
+          data: { name: clean(name), email: clean(email, 254) || null, phone: clean(phone, 40) || null,
+            age: clean(age) || null, message: text, status: type === 'contact' ? 'contact' : 'pending' },
+        });
+      }
+      res.json({ success: true });
+    });
   }
-});
 
-// ==================== MEMBERSHIP FORM (PUBLIC) ====================
-app.post('/api/membership', async (req, res) => {
-  try {
-    const { name, email, phone, age, message } = req.body;
-    await prisma.membership.create({ data: { name, email, phone, age, message, status: 'pending' } });
-    const admin = await prisma.adminUser.findFirst();
-    if (admin && admin.email) {
-      await sendEmail(admin.email, 'New GOV Membership Application', `<h2>New Application</h2><p><strong>Name:</strong> ${name}</p><p><strong>Email:</strong> ${email}</p>`);
-    }
-    res.json({ success: true });
-  } catch {
-    res.status(500).json({ error: 'Failed to submit membership form' });
-  }
-});
-
-// ==================== MYSTERY NOTE (PUBLIC) ====================
-app.post('/api/mystery', async (req, res) => {
-  try {
-    const { message } = req.body;
-    if (!message || !message.trim()) {
-      return res.status(400).json({ error: 'Message cannot be empty.' });
-    }
-    const GOV_EMAIL = 'govpccmateroyouth@gmail.com';
-    const timestamp = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lusaka' });
-    await sendEmail(GOV_EMAIL, '🔒 New Anonymous Mystery Note — GOV', `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #111827; color: #f9fafb; padding: 2rem; border-radius: 12px; border-top: 5px solid #D4AF37;">
-        <h2 style="color: #D4AF37; margin-bottom: 0.5rem;">🔒 Anonymous Mystery Note</h2>
-        <p style="color: #9ca3af; font-size: 0.85rem; margin-bottom: 1.5rem;">Received on ${timestamp} (Lusaka Time) — The sender is completely anonymous.</p>
-        <div style="background: #1f2937; padding: 1.5rem; border-radius: 8px; border-left: 4px solid #D4AF37; font-size: 1rem; line-height: 1.8; color: #f9fafb; white-space: pre-wrap;">${message}</div>
-        <p style="margin-top: 1.5rem; font-size: 0.8rem; color: #6b7280;">This note was submitted anonymously through the GOV website. Please handle it with confidentiality and prayer.</p>
-      </div>
-    `);
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Mystery note error:', err);
-    res.status(500).json({ error: 'Failed to submit mystery note.' });
-  }
-});
-
-// ==================== FEEDBACK (PUBLIC) ====================
-app.post('/api/feedback', async (req, res) => {
-  try {
-    const { message } = req.body;
-    if (!message || !message.trim()) {
-      return res.status(400).json({ error: 'Feedback cannot be empty.' });
-    }
-    const GOV_EMAIL = 'govpccmateroyouth@gmail.com';
-    const timestamp = new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lusaka' });
-    await sendEmail(GOV_EMAIL, '💬 New Feedback Submitted — GOV Website', `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #111827; color: #f9fafb; padding: 2rem; border-radius: 12px; border-top: 5px solid #D4AF37;">
-        <h2 style="color: #D4AF37; margin-bottom: 0.5rem;">💬 New Feedback</h2>
-        <p style="color: #9ca3af; font-size: 0.85rem; margin-bottom: 1.5rem;">Submitted on ${timestamp} (Lusaka Time)</p>
-        <div style="background: #1f2937; padding: 1.5rem; border-radius: 8px; border-left: 4px solid #D4AF37; font-size: 1rem; line-height: 1.8; color: #f9fafb; white-space: pre-wrap;">${message}</div>
-        <p style="margin-top: 1.5rem; font-size: 0.8rem; color: #6b7280;">This feedback was submitted through the GOV website feedback box.</p>
-      </div>
-    `);
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Feedback error:', err);
-    res.status(500).json({ error: 'Failed to submit feedback.' });
-  }
-});
-
-// ==================== HEALTH CHECK ====================
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
-
-// Start server
-if (process.env.NODE_ENV !== 'production') {
-  const vite = await createViteServer({
-    server: { middlewareMode: true },
-    appType: 'spa',
+  app.get('/api/health', async (req, res) => {
+    await req.db.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok' });
   });
-  app.use(vite.middlewares);
-} else {
-  const distPath = path.join(process.cwd(), 'dist');
-  app.use(express.static(distPath));
-  app.use((req, res) => {
-    res.sendFile(path.join(distPath, 'index.html'));
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = new URL(env.PUBLIC_ORIGIN || req.get('x-gov-origin') || `${req.protocol}://${req.get('host')}`).origin;
+    const urls = ['', 'about', 'leadership', 'events', 'voice', 'contact', 'shop']
+      .map(path => `<url><loc>${new URL('/' + path, origin).href}</loc></url>`).join('');
+    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
   });
+
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
+  app.use((error, _req, res, _next) => {
+    const status = error.code === 'P2025' ? 404 : (error.status || 500);
+    if (status >= 500) console.error('GOV API error', error.code || error.name);
+    res.status(status).json({ error: status === 500 ? 'Something went wrong. Try again later.' : error.message });
+  });
+  return app;
 }
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`🚀 GOV Server Running on http://0.0.0.0:${PORT}`);
-});

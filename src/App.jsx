@@ -9,26 +9,33 @@ import Events from './pages/Events';
 import Voice from './pages/Voice';
 import Contact from './pages/Contact';
 import Shop from './pages/Shop';
-import Admin from './pages/Admin';
+import { lazy, Suspense } from 'react';
+import { PublicContent } from './services/publicContent';
+const Admin = lazy(() => import('./pages/Admin'));
 import AdminProtected from './components/AdminProtected';
 import { useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 
 const ScrollToTop = () => {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
+    if (hash) {
+      document.getElementById(hash.slice(1))?.scrollIntoView();
+      return;
+    }
     window.scrollTo({
       top: 0,
       left: 0,
       behavior: 'instant'
     });
-  }, [pathname]);
+  }, [pathname, hash]);
   return null;
 };
 
 function App() {
   return (
     <HelmetProvider>
+      <PublicContent>
       <Router>
         <ScrollToTop />
         <div className="app">
@@ -49,12 +56,14 @@ function App() {
               <Route path="/voice" element={<Voice />} />
               <Route path="/contact" element={<Contact />} />
               <Route path="/shop" element={<Shop />} />
-              <Route path="/admin" element={<AdminProtected><Admin /></AdminProtected>} />
+              <Route path="*" element={<p className="container">Page not found.</p>} />
+              <Route path="/admin" element={<AdminProtected><Suspense fallback={<p role="status">Loading dashboard…</p>}><Admin /></Suspense></AdminProtected>} />
             </Routes>
           </main>
           <Footer />
         </div>
       </Router>
+      </PublicContent>
     </HelmetProvider>
   );
 }

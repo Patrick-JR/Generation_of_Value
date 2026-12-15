@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Send, User, Mail, MessageSquare, CheckCircle } from 'lucide-react';
+import { X, Send, User, CheckCircle } from 'lucide-react';
 import { submitContactMessage } from '../services/api';
 import './JoinModal.css';
 
@@ -25,7 +25,6 @@ const JoinModal = ({ isOpen, onClose, department }) => {
     try {
       await submitContactMessage({
         name: formData.name,
-        email: 'no-reply@gov.com', // Required by some backends, dummy value
         phone: formData.phone,
         subject: `Joining ${department} Department`,
         message: `${formData.name} wants to join the ${department} department.\nPhone: ${formData.phone}`

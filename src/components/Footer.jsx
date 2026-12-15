@@ -1,10 +1,11 @@
+import { useChurchInfo } from '../services/publicContent';
 import { Link } from 'react-router-dom';
 import { Mail, Phone, MapPin } from 'lucide-react';
-import { churchInfo } from '../data/content';
 import './Footer.css';
 import pccLogo from '../images/PCC_Logo.png';
 
 const Footer = () => {
+  const churchInfo = useChurchInfo();
   const currentYear = new Date().getFullYear();
 
   return (
@@ -26,9 +27,6 @@ const Footer = () => {
                 The official youth ministry of Praise Christian Centre Matero. Raising young people who understand their purpose and bring value to society through Christ.
               </p>
               <div className="footer-socials">
-                <a href="#" className="social-link" aria-label="Facebook">F</a>
-                <a href="#" className="social-link" aria-label="Instagram">I</a>
-                <a href="#" className="social-link" aria-label="YouTube">Y</a>
               </div>
             </div>
 
@@ -60,11 +58,11 @@ const Footer = () => {
               <h4>Contact Us</h4>
               <div className="contact-item">
                 <Mail size={18} />
-                <span>{churchInfo.email}</span>
+                <a href={`mailto:${churchInfo.email}`}>{churchInfo.email}</a>
               </div>
               <div className="contact-item">
                 <Phone size={18} />
-                <span>{churchInfo.phone}</span>
+                <a href={`tel:${churchInfo.phone.replace(/[^+\d]/g, '')}`}>{churchInfo.phone}</a>
               </div>
               <div className="contact-item">
                 <MapPin size={18} />
