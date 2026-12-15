@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sun, Moon, ShoppingBag, Home, Info, Users, Calendar, Mail } from 'lucide-react';
+import { Sun, Moon, ShoppingBag, Home, Info, Users, Calendar, Mail, UserPlus } from 'lucide-react';
 import './Navbar.css';
 
 import pccLogo from '../images/PCC_Logo.png';
@@ -41,6 +41,7 @@ const Navbar = () => {
     { name: 'About', path: '/about' },
     { name: 'Leadership', path: '/leadership' },
     { name: 'Events', path: '/events' },
+    { name: 'Members', path: '/members' },
     { name: 'Speak', path: '/voice' },
     { name: 'Contact', path: '/contact' }
   ];
@@ -50,6 +51,7 @@ const Navbar = () => {
     { name: 'About', path: '/about', Icon: Info },
     { name: 'Leadership', path: '/leadership', Icon: Users },
     { name: 'Events', path: '/events', Icon: Calendar },
+    { name: 'Members', path: '/members', Icon: UserPlus },
     { name: 'Contact', path: '/contact', Icon: Mail },
   ];
 

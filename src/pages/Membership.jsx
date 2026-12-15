@@ -2,27 +2,25 @@ import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion } from 'framer-motion';
 import { User, Mail, Phone, MapPin, Heart, Users, CheckCircle, Send, Loader } from 'lucide-react';
-import { churchInfo, ministries } from '../data/content';
+import { ministries } from '../data/content';
+import { ageRanges, referralOptions } from '../data/membership';
+import { useChurchInfo } from '../services/publicContent';
+import { requestApi } from '../services/api';
 import './Membership.css';
 import heroImg from '../images/House_of_miracles.jpg';
 
+const emptyForm = () => ({
+  fullName: '', phone: '', email: '', ageRange: '', location: '', ministryInterest: '',
+  guardianName: '', guardianPhone: '', hearAboutUs: '', message: '',
+  applicationKey: crypto.randomUUID(),
+});
+
 const Membership = () => {
-  const [formData, setFormData] = useState({
-    fullName: '',
-    phone: '',
-    email: '',
-    ageRange: '',
-    location: '',
-    ministryInterest: '',
-    hearAboutUs: '',
-    message: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [errors, setErrors] = useState({});
-
-  const ageRanges = ['13-17', '18-24', '25-30', '31-35', '36+'];
-  const hearOptions = ['Sunday Service', 'Social Media', 'Friend/Family', 'Outreach Event', 'Other'];
+  const churchInfo = useChurchInfo();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -42,40 +40,36 @@ const Membership = () => {
       newErrors.email = 'Please enter a valid email';
     }
     if (!formData.ageRange) newErrors.ageRange = 'Please select your age range';
-    if (!formData.location.trim()) newErrors.location = 'Location is required';
+    if (formData.ageRange === '13-17') {
+      if (!formData.guardianName.trim()) newErrors.guardianName = 'Parent or guardian name is required';
+      if (!formData.guardianPhone.trim()) newErrors.guardianPhone = 'Parent or guardian phone is required';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validateForm()) return;
+    if (isSubmitting || !validateForm()) return;
 
     setIsSubmitting(true);
-    
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    setIsSubmitting(false);
-    setIsSubmitted(true);
-    
-    // Store in localStorage for demo
-    const submissions = JSON.parse(localStorage.getItem('gov_submissions') || '[]');
-    submissions.push({ ...formData, id: Date.now(), date: new Date().toISOString() });
-    localStorage.setItem('gov_submissions', JSON.stringify(submissions));
+    try {
+      await requestApi('/membership', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      setIsSubmitted(true);
+    } catch (error) {
+      setErrors({ submit: error.message });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const resetForm = () => {
-    setFormData({
-      fullName: '',
-      phone: '',
-      email: '',
-      ageRange: '',
-      location: '',
-      ministryInterest: '',
-      hearAboutUs: '',
-      message: ''
-    });
+    setFormData(emptyForm());
+    setErrors({});
     setIsSubmitted(false);
   };
 
@@ -125,8 +119,8 @@ const Membership = () => {
                   >
                     <CheckCircle size={80} />
                   </motion.div>
-                  <h2>Welcome to GOV!</h2>
-                  <p>Your membership application has been submitted successfully. Our leadership team will be in touch with you soon.</p>
+                  <h2>Application received</h2>
+                  <p>Thank you for applying. Our team is reviewing your application and will email you when it is approved.</p>
                   <div className="success-details">
                     <p><strong>Name:</strong> {formData.fullName}</p>
                     <p><strong>Email:</strong> {formData.email}</p>
@@ -140,19 +134,19 @@ const Membership = () => {
                   <div className="form-header">
                     <Users size={32} className="form-icon" />
                     <h2>Membership Registration</h2>
-                    <p>Fill out the form below to become an official member of Generation of Value</p>
+                    <p>Apply to join the Generation of Value youth ministry. We use this information to review your application and contact you about membership.</p>
                   </div>
 
                   <form onSubmit={handleSubmit} className="membership-form">
                     <div className="form-row">
                       <div className="form-group">
-                        <label>
+                        <label htmlFor="fullName">
                           <User size={16} />
                           Full Name *
                         </label>
                         <input
                           type="text"
-                          name="fullName"
+                          id="fullName" name="fullName" maxLength={120}
                           value={formData.fullName}
                           onChange={handleChange}
                           placeholder="Enter your full name"
@@ -162,13 +156,13 @@ const Membership = () => {
                       </div>
 
                       <div className="form-group">
-                        <label>
+                        <label htmlFor="phone">
                           <Phone size={16} />
                           Phone Number *
                         </label>
                         <input
                           type="tel"
-                          name="phone"
+                          id="phone" name="phone" maxLength={25}
                           value={formData.phone}
                           onChange={handleChange}
                           placeholder="+260 XXX XXX XXX"
@@ -179,13 +173,13 @@ const Membership = () => {
                     </div>
 
                     <div className="form-group">
-                      <label>
+                      <label htmlFor="email">
                         <Mail size={16} />
                         Email Address *
                       </label>
                       <input
                         type="email"
-                        name="email"
+                        id="email" name="email" maxLength={254}
                         value={formData.email}
                         onChange={handleChange}
                         placeholder="your.email@example.com"
@@ -196,12 +190,12 @@ const Membership = () => {
 
                     <div className="form-row">
                       <div className="form-group">
-                        <label>
+                        <label htmlFor="ageRange">
                           <Heart size={16} />
                           Age Range *
                         </label>
                         <select
-                          name="ageRange"
+                          id="ageRange" name="ageRange"
                           value={formData.ageRange}
                           onChange={handleChange}
                           className={errors.ageRange ? 'error' : ''}
@@ -215,13 +209,13 @@ const Membership = () => {
                       </div>
 
                       <div className="form-group">
-                        <label>
+                        <label htmlFor="location">
                           <MapPin size={16} />
-                          Area / Location *
+                          Area / Location (optional)
                         </label>
                         <input
                           type="text"
-                          name="location"
+                          id="location" name="location" maxLength={100}
                           value={formData.location}
                           onChange={handleChange}
                           placeholder="e.g., Matero, Lusaka"
@@ -231,10 +225,25 @@ const Membership = () => {
                       </div>
                     </div>
 
+                    {formData.ageRange === '13-17' && <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="guardianName">Parent or guardian name *</label>
+                        <input id="guardianName" name="guardianName" autoComplete="off" value={formData.guardianName}
+                          onChange={handleChange} maxLength={120} aria-invalid={Boolean(errors.guardianName)} />
+                        {errors.guardianName && <span className="error-text">{errors.guardianName}</span>}
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="guardianPhone">Parent or guardian phone *</label>
+                        <input id="guardianPhone" name="guardianPhone" type="tel" autoComplete="off"
+                          value={formData.guardianPhone} onChange={handleChange} maxLength={25} aria-invalid={Boolean(errors.guardianPhone)} />
+                        {errors.guardianPhone && <span className="error-text">{errors.guardianPhone}</span>}
+                      </div>
+                    </div>}
+
                     <div className="form-group">
-                      <label>Department Interest</label>
+                      <label htmlFor="ministryInterest">Department Interest</label>
                       <select
-                        name="ministryInterest"
+                        id="ministryInterest" name="ministryInterest"
                         value={formData.ministryInterest}
                         onChange={handleChange}
                       >
@@ -247,30 +256,32 @@ const Membership = () => {
                     </div>
 
                     <div className="form-group">
-                      <label>How did you hear about GOV?</label>
+                      <label htmlFor="hearAboutUs">How did you hear about GOV?</label>
                       <select
-                        name="hearAboutUs"
+                        id="hearAboutUs" name="hearAboutUs"
                         value={formData.hearAboutUs}
                         onChange={handleChange}
                       >
                         <option value="">Select an option</option>
-                        {hearOptions.map(option => (
+                        {referralOptions.map(option => (
                           <option key={option} value={option}>{option}</option>
                         ))}
                       </select>
                     </div>
 
                     <div className="form-group">
-                      <label>Message (Optional)</label>
+                      <label htmlFor="message">Message (Optional)</label>
                       <textarea
-                        name="message"
+                        id="message" name="message"
                         value={formData.message}
                         onChange={handleChange}
-                        placeholder="Tell us a bit about yourself or any questions you have..."
+                        placeholder="Tell us what you’d like the membership team to know. Leave out ID numbers and sensitive information."
+                        maxLength={800}
                         rows={4}
                       />
                     </div>
 
+                    {errors.submit && <p role="alert" className="error-text">{errors.submit}</p>}
                     <button type="submit" className="btn btn-primary submit-btn" disabled={isSubmitting}>
                       {isSubmitting ? (
                         <>

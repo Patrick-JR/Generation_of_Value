@@ -1298,3 +1298,99 @@
     max-width: none;
   }
 }
+
+.membership-review {
+  display: grid;
+  gap: 1rem;
+}
+
+.membership-print-record {
+  padding: 1.5rem;
+  border: 1px solid var(--border-color, #8885);
+  border-radius: 0.75rem;
+}
+
+.membership-review-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.membership-review-fields dt {
+  font-weight: 600;
+}
+
+.membership-review-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.membership-print-list {
+  display: none;
+}
+
+@media print {
+  body[data-gov-membership-print] .app {
+    display: block !important;
+  }
+
+  body[data-gov-membership-print] .app > :not(main),
+  body[data-gov-membership-print] .admin-sidebar,
+  body[data-gov-membership-print] .admin-main .tab-header,
+  body[data-gov-membership-print] .admin-main .toolbar,
+  body[data-gov-membership-print] .admin-main .data-table,
+  body[data-gov-membership-print] .membership-email-status {
+    display: none !important;
+  }
+
+  body[data-gov-membership-print] .admin-page,
+  body[data-gov-membership-print] .admin-main,
+  body[data-gov-membership-print] .membership-review {
+    display: block;
+    margin: 0;
+    padding: 0;
+    width: auto;
+    min-height: 0;
+    background: white;
+    color: black;
+  }
+
+  body[data-gov-membership-print] .tab-content {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  body[data-gov-membership-print="list"] .membership-print-list {
+    display: block;
+  }
+
+  body[data-gov-membership-print] .membership-print-record,
+  body[data-gov-membership-print] .membership-print-list {
+    color: black;
+    background: white;
+  }
+
+  .membership-print-record h2,
+  .membership-print-list h2 {
+    color: black;
+  }
+
+  .membership-print-list table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .membership-print-list th,
+  .membership-print-list td {
+    border: 1px solid #777;
+    padding: 0.4rem;
+    text-align: left;
+  }
+
+  .membership-print-list tr,
+  .membership-review-fields > div {
+    break-inside: avoid;
+  }
+}

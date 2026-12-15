@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createApi } from '../server/index.js';
 import { createDatabase } from '../server/prismaClient.js';
@@ -28,6 +28,7 @@ test('Postgres-backed API syncs the site and accounts for verified payments', { 
   let gatewayOrder;
   let paymentAmount;
   const receipts = [];
+  let failRegistrationEmail = true;
 
   t.mock.method(globalThis, 'fetch', (url, options) => {
     if (String(url) === 'https://api.flutterwave.com/v3/payments') {
@@ -41,7 +42,12 @@ test('Postgres-backed API syncs the site and accounts for verified payments', { 
       } }));
     }
     if (String(url) === 'https://api.resend.com/emails') {
-      receipts.push({ ...JSON.parse(options.body), key: options.headers['Idempotency-Key'] });
+      const mail = { ...JSON.parse(options.body), key: options.headers['Idempotency-Key'] };
+      if (mail.key?.endsWith('-application') && failRegistrationEmail) {
+        failRegistrationEmail = false;
+        return Promise.resolve(new Response(null, { status: 503 }));
+      }
+      receipts.push(mail);
       return Promise.resolve(Response.json({ id: 'receipt-ci' }));
     }
     return original(url, options);
@@ -60,6 +66,7 @@ test('Postgres-backed API syncs the site and accounts for verified payments', { 
   });
   assert.equal((await request('/api/health')).status, 200);
   assert.equal((await request('/api/reports/sales.csv')).status, 401);
+  assert.equal((await request('/api/memberships')).status, 401);
   assert.equal((await request('/api/unknown')).status, 404);
 
   const login = await request('/api/auth/login', 'POST', { username, password });
@@ -102,6 +109,37 @@ test('Postgres-backed API syncs the site and accounts for verified payments', { 
   assert.match(await sales.text(), /CI stock x 2/);
   assert.match(await (await request('/api/reports/customers.csv')).text(), /buyer@example\.test/);
   assert.equal((await request(`/api/orders/${order.id}/refund-records`, 'POST', { amount: 10 })).status, 200);
+
+  const applicationKey = randomUUID();
+  const application = {
+    applicationKey, fullName: 'CI youth applicant', email: 'applicant@example.test',
+    phone: '+260 970 000 010', location: 'Matero', ageRange: '13-17',
+    guardianName: 'CI guardian', guardianPhone: '+260 970 000 011',
+    ministryInterest: 'No preference',
+  };
+  assert.equal((await request('/api/membership', 'POST', { ...application, guardianPhone: '' })).status, 400);
+  assert.equal((await request('/api/membership', 'POST', application)).status, 201);
+  let member = await db.membership.findUnique({ where: { applicationKey } });
+  assert.equal(member.status, 'pending');
+  assert.equal(member.registrationEmailSentAt, null);
+  assert.equal((await request('/api/membership', 'POST', application)).status, 201);
+  const members = await (await request('/api/memberships')).json();
+  const listed = members.memberships.find(row => row.id === member.id);
+  assert.equal(listed.guardianName, 'CI guardian');
+  assert.equal(members.memberships.filter(row => row.applicationKey === applicationKey).length, 1);
+  assert.equal((await request(`/api/memberships/${member.id}`, 'PUT', { status: 'approved' }, { Authorization: '' })).status, 401);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const approval = await request(`/api/memberships/${member.id}`, 'PUT', { status: 'approved' });
+    assert.equal(approval.status, 200);
+    member = (await approval.json()).member;
+    assert.equal(member.membershipNumber, `GOV-Y-${String(member.id).padStart(6, '0')}`);
+    assert.ok(member.approvalEmailSentAt);
+  }
+  const applicantEmails = receipts.filter(mail => mail.to.includes('applicant@example.test'));
+  assert.equal(applicantEmails.length, 2);
+  assert.match(applicantEmails[0].text, /reviewing your application/);
+  assert.match(applicantEmails[1].text, new RegExp(member.membershipNumber));
+  assert.equal((await request(`/api/memberships/${member.id}`, 'PUT', { status: 'pending' })).status, 409);
 
   const contact = await request('/api/contact', 'POST', { name: 'CI visitor', email: 'visitor@example.test', message: 'Hello' });
   assert.equal(contact.status, 200);

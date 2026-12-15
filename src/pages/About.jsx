@@ -334,9 +334,9 @@ const About = () => {
             <h2>Ready to Join the Movement?</h2>
             <p>Become part of Generation of Value and discover your purpose in Christ.</p>
             <div className="cta-buttons">
-              <Link to="/contact" className="btn btn-primary">
+              <Link to="/members" className="btn btn-primary">
                 <Users size={18} />
-                Get In Touch
+                Register for Membership
               </Link>
               <Link to="/leadership" className="btn btn-secondary">
                 Meet Our Leaders

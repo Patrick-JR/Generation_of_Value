@@ -3,6 +3,7 @@ import { hashPassword, matchesPassword } from './passwords.js';
 import jwt from 'jsonwebtoken';
 import { createHash, createHmac, randomInt } from 'node:crypto';
 import { sendEmail } from './mail.js';
+import { approveMember, registerMember, sendMembershipNotices } from './membership.js';
 import {
   clean, createOrder, customersCsv, httpError, markPaid, minorUnits, orderFilter, orderItems,
   salesCsv, sendReceipt, summarizeSales, validEmail, validFlutterwaveSignature, verifyFlutterwave,
@@ -184,7 +185,7 @@ export function createApi(database, env) {
   });
 // ==================== MEMBERSHIP ROUTES ====================
 app.get('/api/memberships', authenticate, async (req, res) => {
-  const memberships = await req.db.membership.findMany({ orderBy: { createdAt: 'desc' } });
+  const memberships = await req.db.membership.findMany({ where: { status: { not: 'contact' } }, orderBy: { createdAt: 'desc' } });
   const mapped = memberships.map(m => ({
     ...m,
     full_name: m.name || m.full_name || '',
@@ -194,8 +195,21 @@ app.get('/api/memberships', authenticate, async (req, res) => {
   res.json({ memberships: mapped, success: true });
 });
 app.put('/api/memberships/:id', authenticate, async (req, res) => {
-  await req.db.membership.update({ where: { id: Number(req.params.id) }, data: { status: req.body.status } });
-  res.json({ success: true });
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) throw httpError(400, 'Invalid application ID.');
+  if (req.body.status === 'approved') {
+    await approveMember(req.db, id);
+    await sendMembershipNotices(req.db, env, id);
+    const member = await req.db.membership.findUniqueOrThrow({ where: { id } });
+    return res.json({ success: true, member });
+  }
+  if (!['pending', 'contacted'].includes(req.body.status)) throw httpError(400, 'Invalid application status.');
+  const result = await req.db.membership.updateMany({
+    where: { id, status: { in: ['pending', 'contacted'] }, membershipNumber: null },
+    data: { status: req.body.status },
+  });
+  if (!result.count) throw httpError(409, 'This application cannot be updated.');
+  return res.json({ success: true });
 });
 app.delete('/api/memberships/:id', authenticate, async (req, res) => {
   await req.db.membership.delete({ where: { id: Number(req.params.id) } });
@@ -368,13 +382,19 @@ app.put('/api/carousel/:id', authenticate, async (req, res) => {
   res.json({ success: true });
 });
 
-  for (const [type, subject] of [['contact', 'New GOV contact message'], ['membership', 'New GOV application'],
+  app.post('/api/membership', limit('membership', 10, 600), async (req, res) => {
+    const member = await registerMember(req.db, req.body);
+    await sendMembershipNotices(req.db, env, member.id);
+    res.status(201).json({ success: true });
+  });
+
+  for (const [type, subject] of [['contact', 'New GOV contact message'],
     ['mystery', 'New anonymous GOV note'], ['feedback', 'New GOV feedback']]) {
     app.post(`/api/${type}`, limit(type, 10, 600), async (req, res) => {
-      const { message, name, email, phone, age } = req.body;
+      const { message, name, email, phone } = req.body;
       const anonymous = type === 'mystery' || type === 'feedback';
       const text = clean(message, 10000);
-      if (!text && type !== 'membership') throw httpError(400, 'Enter a message.');
+      if (!text) throw httpError(400, 'Enter a message.');
       if (!anonymous && (!clean(name) || (email && !validEmail(clean(email, 254))))) {
         throw httpError(400, 'Enter a valid name and email.');
       }
@@ -392,7 +412,7 @@ app.put('/api/carousel/:id', authenticate, async (req, res) => {
       if (!anonymous) {
         await req.db.membership.create({
           data: { name: clean(name), email: clean(email, 254) || null, phone: clean(phone, 40) || null,
-            age: clean(age) || null, message: text, status: type === 'contact' ? 'contact' : 'pending' },
+            message: text, status: 'contact' },
         });
       }
       res.json({ success: true });
@@ -406,7 +426,7 @@ app.put('/api/carousel/:id', authenticate, async (req, res) => {
 
   app.get('/sitemap.xml', (req, res) => {
     const origin = new URL(env.PUBLIC_ORIGIN || req.get('x-gov-origin') || `${req.protocol}://${req.get('host')}`).origin;
-    const urls = ['', 'about', 'leadership', 'events', 'voice', 'contact', 'shop']
+    const urls = ['', 'about', 'leadership', 'events', 'voice', 'contact', 'shop', 'members']
       .map(path => `<url><loc>${new URL('/' + path, origin).href}</loc></url>`).join('');
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
   });
