@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Users, Calendar, ShoppingBag, Settings, LogOut,
   Plus, Trash2, Edit, X, Search,
   TrendingUp, DollarSign, UserPlus, Bell, Mail, Phone,
-  Image, Key, ShoppingCart, Clock, Activity, MapPin
+  Image, Key, ShoppingCart, Clock, Activity, MapPin, Printer
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import './Admin.css';
@@ -407,128 +407,161 @@ const DashboardTab = ({ data, filters, onFilters }) => {
 const MembershipsTab = ({ memberships, token, refresh }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [reviewId, setReviewId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const printRef = useRef(null);
 
-  const filteredMemberships = memberships.filter(m => {
-    const matchesSearch = m.full_name.toLowerCase().includes(search.toLowerCase()) ||
-                          m.email?.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter = filter === 'all' || m.status === filter;
-    return matchesSearch && matchesFilter;
-  });
+  const reviewed = memberships.find(member => member.id === reviewId);
+  const query = search.trim().toLowerCase();
+  const filteredMemberships = memberships.filter(member =>
+    (filter === 'all' || member.status === filter) &&
+    [member.full_name, member.email, member.phone, member.membershipNumber].some(value =>
+      (value || '').toLowerCase().includes(query))
+  );
+  function selectMember(id) {
+    setFeedback('');
+    setReviewId(id);
+  }
 
-  const updateStatus = async (id, status) => {
+  async function updateStatus(member, status) {
+    setSaving(true);
+    setFeedback('');
     try {
-      await adminFetch(`${API_URL}/memberships/${id}`, {
+      const response = await adminFetch(`${API_URL}/memberships/${member.id}`, {
         method: 'PUT',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status })
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
       });
-      refresh();
+      const data = await response.json();
+      await refresh();
+      setFeedback(status === 'approved'
+        ? `Approved as ${data.member.membershipNumber}. ${data.member.approvalEmailSentAt ? 'Approval email accepted by Resend.' : 'Approval email is pending.'}`
+        : 'Application marked contacted.');
     } catch (error) {
-      window.alert(error.message);
+      setFeedback(error.message);
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
-  const deleteMembership = async (id) => {
-    if (window.confirm('Delete this membership?')) {
-      try {
-        await adminFetch(`${API_URL}/memberships/${id}`, {
-          method: 'DELETE',
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        refresh();
-      } catch (error) {
-        window.alert(error.message);
-      }
+  async function deleteMembership(member) {
+    if (!window.confirm(`Delete the application for ${member.full_name}?`)) return;
+    try {
+      await adminFetch(`${API_URL}/memberships/${member.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setReviewId(null);
+      await refresh();
+    } catch (error) {
+      setFeedback(error.message);
     }
-  };
+  }
+
+  function printMembership(type) {
+    const body = document.body;
+    const cleanup = () => {
+      delete body.dataset.govMembershipPrint;
+      document.title = printRef.current || document.title;
+    };
+    printRef.current = document.title;
+    body.dataset.govMembershipPrint = type;
+    document.title = type === 'member' ? 'GOV Membership Record' : 'GOV Membership Register';
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+  }
+
+  const formatDate = date => date
+    ? new Date(date).toLocaleDateString('en-ZM', { timeZone: 'Africa/Lusaka', dateStyle: 'medium' })
+    : '—';
+
+  const reviewFields = reviewed ? [
+    ['Full name', reviewed.full_name], ['Youth membership ID', reviewed.membershipNumber],
+    ['Status', reviewed.status], ['Applied', formatDate(reviewed.created_at)], ['Approved', formatDate(reviewed.approvedAt)],
+    ['Phone', reviewed.phone], ['Email', reviewed.email], ['Age range', reviewed.age_range],
+    ['Area', reviewed.location], ['Department interest', reviewed.department],
+    ['Parent or guardian', reviewed.guardianName], ['Parent or guardian phone', reviewed.guardianPhone],
+    ['How they heard about GOV', reviewed.referral], ['Applicant’s note', reviewed.message],
+  ] : [];
 
   return (
-    <motion.div
-      className="tab-content"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-    >
+    <motion.div className="tab-content" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
       <div className="tab-header">
-        <div>
-          <h1>Membership Management</h1>
-          <p>View and manage membership applications</p>
-        </div>
+        <div><h1>Membership Management</h1><p>Review and print youth membership applications</p></div>
       </div>
 
-      <div className="toolbar">
-        <div className="search-box">
-          <Search size={18} />
-          <input
-            type="text"
-            placeholder="Search by name or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="all">All Status</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="contacted">Contacted</option>
-        </select>
-      </div>
-
-      <div className="data-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Phone</th>
-              <th>Age</th>
-              <th>Location</th>
-              <th>Ministry</th>
-              <th>Status</th>
-              <th>Date</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredMemberships.map((m) => (
-              <tr key={m.id}>
-                <td className="name-cell">{m.full_name}</td>
-                <td>{m.email}</td>
-                <td>{m.phone}</td>
-                <td>{m.age_range}</td>
-                <td>{m.location}</td>
-                <td>{m.ministry_interest || '-'}</td>
-                <td>
-                  <span className={`status-badge ${m.status}`}>{m.status}</span>
-                </td>
-                <td>{new Date(m.created_at).toLocaleDateString()}</td>
-                <td>
-                  <div className="action-buttons">
-                    <select
-                      value={m.status}
-                      onChange={(e) => updateStatus(m.id, e.target.value)}
-                      className="status-select"
-                    >
-                      <option value="pending">Pending</option>
-                      <option value="approved">Approved</option>
-                      <option value="contacted">Contacted</option>
-                    </select>
-                    <button className="icon-btn danger" onClick={() => deleteMembership(m.id)}>
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {filteredMemberships.length === 0 && (
-          <div className="empty-state">
-            <Users size={48} />
-            <h3>No memberships found</h3>
-            <p>Membership submissions will appear here</p>
+      {reviewed ? (
+        <section className="membership-review">
+          <div className="toolbar">
+            <button type="button" className="btn btn-secondary" onClick={() => selectMember(null)}>Back to members</button>
+            <button type="button" className="btn btn-secondary" onClick={() => printMembership('member')}><Printer size={16} /> Print record</button>
           </div>
-        )}
-      </div>
+          {feedback && <p role="status">{feedback}</p>}
+          <article className="membership-print-record" aria-label="Membership review">
+            <h2>GOV Youth Membership Record</h2>
+            <p>Generation of Value · Praise Christian Centre Matero</p>
+            <dl className="membership-review-fields">
+              {reviewFields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
+            </dl>
+          </article>
+          <p className="membership-email-status">
+            Registration email: {reviewed.registrationEmailSentAt ? 'Accepted by Resend' : reviewed.applicationKey ? 'Pending' : 'Unavailable for this application'}.
+            {' '}Approval email: {reviewed.approvalEmailSentAt ? 'Accepted by Resend' : reviewed.membershipNumber ? 'Pending' : 'Awaiting approval'}.
+          </p>
+          <div className="toolbar">
+            {!reviewed.membershipNumber && <button type="button" className="btn btn-primary" disabled={saving || !reviewed.email}
+              onClick={() => updateStatus(reviewed, 'approved')}>Approve application</button>}
+            {reviewed.status === 'pending' && <button type="button" className="btn btn-secondary" disabled={saving}
+              onClick={() => updateStatus(reviewed, 'contacted')}>Mark contacted</button>}
+            <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => deleteMembership(reviewed)}>Delete record</button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <div className="toolbar">
+            <div className="search-box">
+              <Search size={18} />
+              <input type="search" aria-label="Search members" placeholder="Search by name, phone, email, or ID"
+                value={search} onChange={event => setSearch(event.target.value)} />
+            </div>
+            <select aria-label="Filter by membership status" value={filter} onChange={event => setFilter(event.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="contacted">Contacted</option>
+            </select>
+            <button type="button" className="btn btn-secondary" disabled={!filteredMemberships.length}
+              onClick={() => printMembership('list')}><Printer size={16} /> Print list</button>
+          </div>
+          <div className="data-table">
+            <table>
+              <thead><tr><th>Name</th><th>Membership ID</th><th>Email</th><th>Phone</th><th>Age</th><th>Status</th><th>Applied</th><th>Actions</th></tr></thead>
+              <tbody>{filteredMemberships.map(member => (
+                <tr key={member.id}>
+                  <td className="name-cell">{member.full_name}</td><td>{member.membershipNumber || '—'}</td>
+                  <td>{member.email}</td><td>{member.phone}</td><td>{member.age_range}</td>
+                  <td><span className={`status-badge ${member.status}`}>{member.status}</span></td>
+                  <td>{formatDate(member.created_at)}</td>
+                  <td><button type="button" className="btn btn-secondary" onClick={() => selectMember(member.id)}>Review</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {!filteredMemberships.length && <div className="empty-state"><Users size={48} /><h3>No memberships found</h3></div>}
+          </div>
+          <article className="membership-print-list" aria-hidden="true">
+            <h2>GOV Youth Membership Register</h2>
+            <p>Generation of Value · Praise Christian Centre Matero · {filteredMemberships.length} records</p>
+            <table>
+              <thead><tr><th>Name</th><th>Membership ID</th><th>Status</th><th>Applied</th><th>Approved</th></tr></thead>
+              <tbody>{filteredMemberships.map(member => (
+                <tr key={member.id}><td>{member.full_name}</td><td>{member.membershipNumber || '—'}</td><td>{member.status}</td>
+                  <td>{formatDate(member.created_at)}</td><td>{formatDate(member.approvedAt)}</td></tr>
+              ))}</tbody>
+            </table>
+          </article>
+        </>
+      )}
     </motion.div>
   );
 };

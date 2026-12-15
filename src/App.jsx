@@ -12,6 +12,7 @@ import Shop from './pages/Shop';
 import { lazy, Suspense } from 'react';
 import { PublicContent } from './services/publicContent';
 const Admin = lazy(() => import('./pages/Admin'));
+const Membership = lazy(() => import('./pages/Membership'));
 import AdminProtected from './components/AdminProtected';
 import { useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
@@ -55,6 +56,7 @@ function App() {
               <Route path="/events" element={<Events />} />
               <Route path="/voice" element={<Voice />} />
               <Route path="/contact" element={<Contact />} />
+              <Route path="/members" element={<Suspense fallback={<p role="status">Loading membership form…</p>}><Membership /></Suspense>} />
               <Route path="/shop" element={<Shop />} />
               <Route path="*" element={<p className="container">Page not found.</p>} />
               <Route path="/admin" element={<AdminProtected><Suspense fallback={<p role="status">Loading dashboard…</p>}><Admin /></Suspense></AdminProtected>} />

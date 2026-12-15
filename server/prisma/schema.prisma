@@ -50,15 +50,28 @@ model Event {
 }
 
 model Membership {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String?
-  phone     String?
-  age       String?
-  status    String   @default("pending")
-  message   String?
-  createdAt DateTime @default(now())
+  id            Int       @id @default(autoincrement())
+  name          String
+  email         String?
+  phone         String?
+  age           String?
+  status        String    @default("pending")
+  message       String?
+  location      String?
+  department    String?
+  referral      String?
+  guardianName  String?
+  guardianPhone String?
+  applicationKey String?  @unique
+  membershipNumber String? @unique
+  approvedAt       DateTime?
+  registrationEmailSentAt DateTime?
+  registrationEmailStartedAt DateTime?
+  approvalEmailSentAt DateTime?
+  approvalEmailStartedAt DateTime?
+  createdAt     DateTime  @default(now())
 
+  @@index([status, createdAt])
   @@map("memberships")
 }
 

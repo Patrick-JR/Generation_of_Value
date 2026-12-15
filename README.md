@@ -36,6 +36,12 @@ Set `PAYMENT_PROVIDER` to `flutterwave`, configure the provider key and signing 
 
 Resend receives a stable per-order receipt idempotency key. The Worker retries pending receipts in the first 23 hours following verified payment, within Resend's idempotency window. Admin shows orders and payment records, and CSV exports use the selected filters. The sales card reports gross collected sales and displays recorded refunds. Gateway settlement reconciliation and SMS can use the same payment records when enabled later.
 
+## Youth membership
+
+Visitors can apply at `/members`. Applications are stored in Neon, and a student's age range determines whether a parent or guardian contact is requested. The form asks for an email for status updates. Review applications under Admin → Memberships. Approval assigns a permanent GOV youth membership number. Use Print record for the selected application or Print list for the filtered register.
+
+Configure Resend as above so both registration and approval emails can be delivered. The Worker cron retries pending membership emails with per-application idempotency keys. The registration and approval actions stay saved if sending fails.
+
 ## Verification
 
 ```sh

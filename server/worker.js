@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { createApi } from './index.js';
 import { createDatabase } from './prismaClient.js';
 import { retryReceipts } from './sales.js';
+import { retryMembershipNotices } from './membership.js';
 
 const database = () => createDatabase(env.DATABASE_URL, { worker: true });
 let server;
@@ -11,6 +12,7 @@ async function maintenance(bindings) {
   const db = createDatabase(bindings.DATABASE_URL, { worker: true });
   try {
     await retryReceipts(db, bindings);
+    await retryMembershipNotices(db, bindings);
     await db.rateLimit.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   } finally {
     await db.$disconnect();
