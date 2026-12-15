@@ -5,6 +5,7 @@ datasource db {
 
 generator client {
   provider = "prisma-client-js"
+  engineType = "client"
 }
 
 model AdminUser {
@@ -25,6 +26,7 @@ model Product {
   category    String?
   sizes       String?
   colors      String?
+  image       String?
   inStock     Int      @default(1) @map("in_stock")
   createdAt   DateTime @default(now())
 
@@ -39,6 +41,8 @@ model Event {
   time        String?
   location    String?
   category    String?
+  details     Json?
+  past        Boolean  @default(false)
   highlight   Int      @default(0)
   createdAt   DateTime @default(now())
 
@@ -64,9 +68,19 @@ model Order {
   phone     String?
   items     String?
   total     Float?
+  totalMinor Int?
+  email      String?
+  paymentRef String?  @unique
+  provider   String?
+  providerId String?  @unique
+  paidAt     DateTime?
+  receiptSentAt DateTime?
+  receiptEmailId String?
+  refundedMinor Int @default(0)
   status    String   @default("pending")
   createdAt DateTime @default(now())
 
+  @@index([status, paidAt])
   @@map("orders")
 }
 
@@ -94,7 +108,10 @@ model CarouselSlide {
   subtitle    String?
   ctaText     String?  @map("cta_text")
   ctaLink     String?  @map("cta_link")
-  imageUrl    String?  @map("image_url")
+  imageUrl    String?
+  description String?
+  secondaryText String?
+  secondaryLink String?  @map("image_url")
   orderNum    Int      @default(0) @map("order_num")
   active      Int      @default(1)
   createdAt   DateTime @default(now())
@@ -111,4 +128,10 @@ model PasswordResetCode {
   createdAt DateTime @default(now())
 
   @@map("password_reset_codes")
+}
+
+model RateLimit {
+  key String @id
+  hits Int @default(1)
+  expiresAt DateTime
 }

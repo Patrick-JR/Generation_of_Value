@@ -1,8 +1,9 @@
+import { useChurchInfo } from '../services/publicContent';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
 import { Crown, Shield, User, Users, Music, Palette, Video, Megaphone, Heart, Trophy, Truck, ArrowUpRight } from 'lucide-react';
-import { leadership, ministries, churchInfo } from '../data/content';
+import { leadership, ministries } from '../data/content';
 import JoinModal from '../components/JoinModal';
 import './Leadership.css';
 import heroImg from '../images/behind_church.jpg';
@@ -20,6 +21,7 @@ const iconMap = {
 };
 
 const Leadership = () => {
+  const churchInfo = useChurchInfo();
   const [joinModalDept, setJoinModalDept] = useState(null);
 
   const containerVariants = {

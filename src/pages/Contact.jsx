@@ -1,14 +1,15 @@
+import { useChurchInfo } from '../services/publicContent';
 import { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion } from 'framer-motion';
 import { Mail, Phone, MapPin, Clock, MessageCircle, Send } from 'lucide-react';
-import { churchInfo } from '../data/content';
 import { submitContactMessage } from '../services/api';
 import './Contact.css';
 import heroImg from '../images/behind_church.jpg';
 import churchImg from '../images/House_of_miracles.jpg';
 
 const Contact = () => {
+  const churchInfo = useChurchInfo();
   const [formData, setFormData] = useState({ name: '', email: '', subject: '', message: '' });
   const [status, setStatus] = useState('idle'); // idle, submitting, success, error
   const [errorMsg, setErrorMsg] = useState('');
@@ -116,7 +117,7 @@ const Contact = () => {
                 <Clock size={28} />
               </div>
               <h3>Service Times</h3>
-              <p>Sundays: 09:00 AM to 12:00 PM</p>
+              <p>{churchInfo.serviceTime}</p>
             </motion.div>
           </div>
         </div>
@@ -159,7 +160,7 @@ const Contact = () => {
                 </div>
                 <div className="info-content">
                   <h4>Location</h4>
-                  <p>Off Chitanda Road, opposite Hillside Primary School</p>
+                  <p>{churchInfo.address}</p>
                 </div>
               </div>
 
@@ -169,7 +170,7 @@ const Contact = () => {
                 </div>
                 <div className="info-content">
                   <h4>Service Time</h4>
-                  <p>09:00 AM to 12:00 PM</p>
+                  <p>{churchInfo.serviceTime}</p>
                 </div>
               </div>
 

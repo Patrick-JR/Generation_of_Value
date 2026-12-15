@@ -4,22 +4,29 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node server/index.js",
+    "dev": "node server/local.js",
     "build": "vite build",
-    "start": "node server/index.js",
+    "start": "NODE_ENV=production node server/local.js",
     "preview": "vite preview",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "test": "node --test",
+    "db:generate": "prisma generate --schema server/prisma/schema.prisma",
+    "db:migrate": "prisma migrate deploy --schema server/prisma/schema.prisma",
+    "db:seed": "node server/seed.js",
+    "deploy:check": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@neondatabase/serverless": "^1.2.2",
+    "@prisma/adapter-neon": "^6.19.3",
+    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/client": "6.19.3",
     "bcryptjs": "^3.0.3",
-    "cors": "^2.8.6",
     "dotenv": "^16.4.7",
     "express": "^5.2.1",
     "framer-motion": "^12.42.2",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.23.0",
-    "nodemailer": "^9.0.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-helmet-async": "^3.0.0",
@@ -32,7 +39,8 @@
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^9.2.3",
     "oxlint": "^1.71.0",
-    "prisma": "^6.19.3",
-    "vite": "^8.1.1"
+    "prisma": "6.19.3",
+    "vite": "^8.1.1",
+    "wrangler": "^4.0.0"
   }
 }

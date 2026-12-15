@@ -1,14 +1,16 @@
+import { useChurchInfo } from '../services/publicContent';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { Cross, Target, Eye, Heart, Sparkles, Quote, ArrowRight, Users, BookOpen, MapPin, Clock, Calendar } from 'lucide-react';
-import { churchInfo, bishopsDeclaration, aboutContent } from '../data/content';
+import { bishopsDeclaration, aboutContent } from '../data/content';
 import './About.css';
 import heroImg from '../images/Praise1.jpg';
 import fellowshipImg from '../images/Praise2.jpg';
 import churchImg from '../images/behind_church.jpg';
 
 const About = () => {
+  const churchInfo = useChurchInfo();
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
@@ -182,7 +184,7 @@ const About = () => {
               <span className="year-badge">{churchInfo.year}</span>
               <Sparkles className="sparkle" size={24} />
             </div>
-            <h2>{aboutContent.wordOfYear}</h2>
+            <h2>{churchInfo.wordOfYear}</h2>
             <p className="word-subtitle">Focus Areas</p>
             
             <div className="focus-wrapper-card">
@@ -283,7 +285,7 @@ const About = () => {
                 </div>
                 <div className="info-content">
                   <h4>Location</h4>
-                  <p>Off Chitanda Road, opposite Hillside Primary School</p>
+                  <p>{churchInfo.address}</p>
                 </div>
               </div>
 
@@ -293,7 +295,7 @@ const About = () => {
                 </div>
                 <div className="info-content">
                   <h4>Service Time</h4>
-                  <p>09:00 AM to 12:00 PM</p>
+                  <p>{churchInfo.serviceTime}</p>
                 </div>
               </div>
 

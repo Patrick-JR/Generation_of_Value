@@ -112,7 +112,7 @@ const Voice = () => {
                 <h2>Mystery Note</h2>
                 <p>
                   Write anything on your heart, anonymously. A burden, a prayer
-                  request, a confession. No one will ever know it was you.
+                  request, a confession. Leave out names and identifying details.
                 </p>
                 <div className="feature-card-tags">
                   <span>🔒 Anonymous</span>
@@ -166,7 +166,7 @@ const Voice = () => {
             <div className="assurance-item">
               <div className="assurance-icon"><Lock size={20} /></div>
               <div>
-                <h4>Completely Anonymous</h4>
+                <h4>Name-Free Submissions</h4>
                 <p>Mystery notes never reveal your identity, ever.</p>
               </div>
             </div>
@@ -216,7 +216,7 @@ const Voice = () => {
                   <h2>{modal === 'mystery' ? 'Your Mystery Note' : 'Feedback Box'}</h2>
                   <p>
                     {modal === 'mystery'
-                      ? '100% anonymous, no personal data is ever collected'
+                      ? 'The form does not ask for your name or contact details'
                       : 'Sent directly to GOV leadership'}
                   </p>
                 </div>
@@ -225,7 +225,7 @@ const Voice = () => {
                 </button>
               </div>
 
-              {/* Anonymous guarantee bar (mystery only) */}
+              {/* Privacy note (mystery only) */}
               {modal === 'mystery' && (
                 <div className="mystery-guarantee">
                   <Shield size={14} />

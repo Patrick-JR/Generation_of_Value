@@ -10,7 +10,32 @@ import {
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import './Admin.css';
 
-const API_URL = import.meta.env.VITE_API_URL || '/api';
+import { API_URL } from '../services/api';
+
+async function adminFetch(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const error = new Error(body.error || 'The request failed. Please try again.');
+    error.status = response.status;
+    throw error;
+  }
+  return response;
+}
+
+function Filters({ filters, onChange, status = false }) {
+  return <div className="filter-actions">
+    <label>From <input type="date" value={filters.from} max={filters.to || undefined}
+      onChange={event => onChange({ ...filters, from: event.target.value })} /></label>
+    <label>To <input type="date" value={filters.to} min={filters.from || undefined}
+      onChange={event => onChange({ ...filters, to: event.target.value })} /></label>
+    {status && <label>Status <select value={filters.status} onChange={event => onChange({ ...filters, status: event.target.value })}>
+      <option value="">All</option><option value="pending">Pending</option><option value="paid">Paid</option>
+      <option value="refunded">Refunded</option>
+    </select></label>}
+  </div>;
+}
+
 
 const Admin = () => {
   const navigate = useNavigate();
@@ -18,6 +43,10 @@ const Admin = () => {
   const [loading, setLoading] = useState(true);
   const [token] = useState(sessionStorage.getItem('gov_admin_token'));
   const [dashboardData, setDashboardData] = useState(null);
+  const [filters, setFilters] = useState({ from: '', to: '', status: '' });
+  const [error, setError] = useState('');
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+
   
   // Data states
   const [memberships, setMemberships] = useState([]);
@@ -30,49 +59,53 @@ const Admin = () => {
   // Fetch data based on active tab
   const fetchData = useCallback(async () => {
     if (!token) return;
+    setError('');
     
     try {
       const headers = { 'Authorization': `Bearer ${token}` };
       
       switch (activeTab) {
         case 'dashboard':
-          const statsRes = await fetch(`${API_URL}/dashboard/stats`, { headers });
+          const statsRes = await adminFetch(`${API_URL}/dashboard/stats?${query}`, { headers });
           const statsData = await statsRes.json();
           setDashboardData(statsData);
           break;
         case 'memberships':
-          const memRes = await fetch(`${API_URL}/memberships`, { headers });
+          const memRes = await adminFetch(`${API_URL}/memberships`, { headers });
           const memData = await memRes.json();
           setMemberships(Array.isArray(memData) ? memData : (memData.memberships || []));
           break;
         case 'events':
-          const evRes = await fetch(`${API_URL}/events`, { headers });
+          const evRes = await adminFetch(`${API_URL}/events`, { headers });
           const evData = await evRes.json();
           setEvents(Array.isArray(evData) ? evData : (evData.events || []));
           break;
         case 'shop':
-          const prodRes = await fetch(`${API_URL}/products`, { headers });
+          const prodRes = await adminFetch(`${API_URL}/products`, { headers });
           const prodData = await prodRes.json();
           setProducts(Array.isArray(prodData) ? prodData : (prodData.products || []));
-          const ordRes = await fetch(`${API_URL}/orders`, { headers });
+          const ordRes = await adminFetch(`${API_URL}/orders?${query}`, { headers });
           const ordData = await ordRes.json();
           setOrders(Array.isArray(ordData) ? ordData : (ordData.orders || []));
           break;
         case 'settings':
-          const setRes = await fetch(`${API_URL}/settings`, { headers });
+          const setRes = await adminFetch(`${API_URL}/settings`, { headers });
           const setData = await setRes.json();
           setSettings(setData.settings || setData || {});
-          const carRes = await fetch(`${API_URL}/carousel`, { headers });
+          const carRes = await adminFetch(`${API_URL}/carousel?all=1`, { headers });
           const carData = await carRes.json();
           setCarouselSlides(Array.isArray(carData) ? carData : (carData.slides || []));
           break;
       }
     } catch (error) {
-      console.error('Fetch error:', error);
+      if (error.status === 401) {
+        sessionStorage.removeItem('gov_admin_token');
+        window.location.reload();
+      } else setError(error.message);
     } finally {
       setLoading(false);
     }
-  }, [activeTab, token]);
+  }, [activeTab, token, query]);
 
   useEffect(() => {
     fetchData();
@@ -137,10 +170,11 @@ const Admin = () => {
 
       {/* Main Content */}
       <main className="admin-main">
-        {activeTab === 'dashboard' && <DashboardTab data={dashboardData} />}
+        {error && <p role="alert">{error}</p>}
+        {activeTab === 'dashboard' && <DashboardTab data={dashboardData} filters={filters} onFilters={setFilters} />}
         {activeTab === 'memberships' && <MembershipsTab memberships={memberships} token={token} refresh={fetchData} />}
         {activeTab === 'events' && <EventsTab events={events} token={token} refresh={fetchData} />}
-        {activeTab === 'shop' && <ShopTab products={products} orders={orders} token={token} refresh={fetchData} />}
+        {activeTab === 'shop' && <ShopTab products={products} orders={orders} token={token} refresh={fetchData} filters={filters} onFilters={setFilters} query={query} />}
         {activeTab === 'settings' && <SettingsTab settings={settings} slides={carouselSlides} token={token} refresh={fetchData} />}
       </main>
     </div>
@@ -148,7 +182,7 @@ const Admin = () => {
 };
 
 // Dashboard Tab Component
-const DashboardTab = ({ data }) => {
+const DashboardTab = ({ data, filters, onFilters }) => {
   if (!data) return <div>Loading...</div>;
 
   const membershipChartData = data.membershipByMonth.map(m => ({
@@ -170,6 +204,7 @@ const DashboardTab = ({ data }) => {
       <div className="dashboard-header">
         <div>
           <h1>Dashboard Overview</h1>
+          <Filters filters={filters} onChange={onFilters} />
           <p>Welcome back! Here's what's happening with GOV.</p>
         </div>
         <div className="header-date">
@@ -192,7 +227,7 @@ const DashboardTab = ({ data }) => {
           <div className="stat-info">
             <span className="stat-value">{data.stats?.memberships || 0}</span>
             <span className="stat-label">Total Members</span>
-            <span className="stat-change positive">+12 this week</span>
+            
           </div>
         </motion.div>
 
@@ -207,8 +242,9 @@ const DashboardTab = ({ data }) => {
           </div>
           <div className="stat-info">
             <span className="stat-value">K{data.stats?.totalRevenue?.toLocaleString() || 0}</span>
-            <span className="stat-label">Total Revenue</span>
-            <span className="stat-change positive">+5 orders</span>
+            <span className="stat-label">Sales Collected</span>
+            <span>K{data.stats?.refunded?.toLocaleString() || 0} refunded</span>
+            <span className="stat-change positive">{data.stats?.paidOrders || 0} paid · {data.stats?.pendingOrders || 0} pending</span>
           </div>
         </motion.div>
 
@@ -240,7 +276,7 @@ const DashboardTab = ({ data }) => {
           <div className="stat-info">
             <span className="stat-value">{data.stats?.events || 0}</span>
             <span className="stat-label">Active Events</span>
-            <span className="stat-change">3 upcoming</span>
+            
           </div>
         </motion.div>
       </div>
@@ -276,7 +312,7 @@ const DashboardTab = ({ data }) => {
           transition={{ delay: 0.35 }}
         >
           <div className="chart-header">
-            <h3><DollarSign size={20} /> Revenue Trend</h3>
+            <h3><DollarSign size={20} /> Paid Sales by Month</h3>
           </div>
           <div className="chart-container">
             <ResponsiveContainer width="100%" height={250}>
@@ -337,7 +373,7 @@ const DashboardTab = ({ data }) => {
               <div key={i} className="popular-item">
                 <span className="rank">#{i + 1}</span>
                 <span className="popular-name">{p.name}</span>
-                <span className="popular-sales">{p.order_count || 0} orders</span>
+                <span className="popular-sales">{p.sold || 0} sold</span>
               </div>
             ))}
             {(!data.popularProducts || data.popularProducts.length === 0) && (
@@ -381,27 +417,27 @@ const MembershipsTab = ({ memberships, token, refresh }) => {
 
   const updateStatus = async (id, status) => {
     try {
-      await fetch(`${API_URL}/memberships/${id}`, {
-        method: 'PATCH',
+      await adminFetch(`${API_URL}/memberships/${id}`, {
+        method: 'PUT',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
       });
       refresh();
     } catch (error) {
-      console.error('Update error:', error);
+      window.alert(error.message);
     }
   };
 
   const deleteMembership = async (id) => {
     if (window.confirm('Delete this membership?')) {
       try {
-        await fetch(`${API_URL}/memberships/${id}`, {
+        await adminFetch(`${API_URL}/memberships/${id}`, {
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         });
         refresh();
       } catch (error) {
-        console.error('Delete error:', error);
+        window.alert(error.message);
       }
     }
   };
@@ -532,7 +568,7 @@ const EventsTab = ({ events, token, refresh }) => {
         : `${API_URL}/events`;
       const method = editingEvent ? 'PUT' : 'POST';
       
-      await fetch(url, {
+      await adminFetch(url, {
         method,
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(formData)
@@ -540,20 +576,20 @@ const EventsTab = ({ events, token, refresh }) => {
       setShowModal(false);
       refresh();
     } catch (error) {
-      console.error('Submit error:', error);
+      window.alert(error.message);
     }
   };
 
   const deleteEvent = async (id) => {
     if (window.confirm('Delete this event?')) {
       try {
-        await fetch(`${API_URL}/events/${id}`, {
+        await adminFetch(`${API_URL}/events/${id}`, {
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         });
         refresh();
       } catch (error) {
-        console.error('Delete error:', error);
+        window.alert(error.message);
       }
     }
   };
@@ -705,13 +741,48 @@ const EventsTab = ({ events, token, refresh }) => {
 };
 
 // Shop Tab Component
-const ShopTab = ({ products, orders, token, refresh }) => {
+const ShopTab = ({ products, orders, token, refresh, filters, onFilters, query }) => {
   const [activeSection, setActiveSection] = useState('products');
   const [showModal, setShowModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState({
-    name: '', description: '', price: '', colors: '', sizes: '', image: 'tshirt'
+    name: '', description: '', price: '', colors: '', sizes: '', image: 'golf_tshirt', in_stock: true
   });
+
+  async function downloadReport(name) {
+    try {
+      const response = await adminFetch(`${API_URL}/reports/${name}.csv?${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `gov-${name}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      window.alert(error.message);
+    }
+  }
+
+  async function recordPayment(order, refund = false) {
+    let amount;
+    if (refund) {
+      const value = window.prompt('Enter the total amount already refunded for this order in kwacha.');
+      if (!value) return;
+      amount = Number(value);
+    } else if (!window.confirm(`Record K${order.total_amount} received for order #${order.id}?`)) return;
+    try {
+      await adminFetch(`${API_URL}/orders/${order.id}/${refund ? 'refund-records' : 'paid'}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount }),
+      });
+      refresh();
+    } catch (error) {
+      window.alert(error.message);
+    }
+  }
 
   const openModal = (product = null) => {
     if (product) {
@@ -722,11 +793,12 @@ const ShopTab = ({ products, orders, token, refresh }) => {
         price: product.price,
         colors: product.colors,
         sizes: product.sizes,
-        image: product.image
+        image: product.image || 'golf_tshirt',
+        in_stock: Boolean(product.in_stock)
       });
     } else {
       setEditingProduct(null);
-      setFormData({ name: '', description: '', price: '', colors: '', sizes: '', image: 'tshirt' });
+      setFormData({ name: '', description: '', price: '', colors: '', sizes: '', image: 'golf_tshirt', in_stock: true });
     }
     setShowModal(true);
   };
@@ -739,7 +811,7 @@ const ShopTab = ({ products, orders, token, refresh }) => {
         : `${API_URL}/products`;
       const method = editingProduct ? 'PUT' : 'POST';
       
-      await fetch(url, {
+      await adminFetch(url, {
         method,
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(formData)
@@ -747,20 +819,20 @@ const ShopTab = ({ products, orders, token, refresh }) => {
       setShowModal(false);
       refresh();
     } catch (error) {
-      console.error('Submit error:', error);
+      window.alert(error.message);
     }
   };
 
   const deleteProduct = async (id) => {
     if (window.confirm('Delete this product?')) {
       try {
-        await fetch(`${API_URL}/products/${id}`, {
+        await adminFetch(`${API_URL}/products/${id}`, {
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         });
         refresh();
       } catch (error) {
-        console.error('Delete error:', error);
+        window.alert(error.message);
       }
     }
   };
@@ -819,16 +891,19 @@ const ShopTab = ({ products, orders, token, refresh }) => {
 
       {activeSection === 'orders' && (
         <div className="data-table">
+          <Filters filters={filters} onChange={onFilters} status />
+          <button type="button" className="btn btn-secondary" onClick={() => downloadReport('sales')}>Export sales CSV</button>
+          <button type="button" className="btn btn-secondary" onClick={() => downloadReport('customers')}>Export customers CSV</button>
           <table>
             <thead>
               <tr>
                 <th>Order ID</th>
                 <th>Customer</th>
-                <th>Phone</th>
+                <th>Contact</th>
                 <th>Items</th>
                 <th>Total</th>
                 <th>Status</th>
-                <th>Date</th>
+                <th>Paid</th><th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -836,15 +911,22 @@ const ShopTab = ({ products, orders, token, refresh }) => {
                 <tr key={order.id}>
                   <td>#{order.id}</td>
                   <td>{order.customer_name}</td>
-                  <td>{order.customer_phone}</td>
+                  <td>{order.customer_phone}<br />{order.email}</td>
                   <td className="items-cell">
-                    {JSON.parse(order.items || '[]').map((item, i) => (
+                    {order.items.map((item, i) => (
                       <span key={i} className="item-tag">{item.name} x{item.quantity}</span>
                     ))}
                   </td>
                   <td>K{order.total_amount}</td>
                   <td><span className={`status-badge ${order.status}`}>{order.status}</span></td>
-                  <td>{new Date(order.created_at).toLocaleDateString()}</td>
+                  <td>{order.paid_at ? new Date(order.paid_at).toLocaleDateString('en-ZM', { timeZone: 'Africa/Lusaka' }) : '—'}</td>
+                  <td>
+                    {order.provider === 'manual' && order.status === 'pending' && <button className="btn btn-secondary" type="button" onClick={() => recordPayment(order)}>Record payment</button>}
+                    {order.status === 'paid' && <>
+                      {order.refunded_amount > 0 && <span>K{order.refunded_amount} refunded </span>}
+                      <button className="btn btn-secondary" type="button" onClick={() => recordPayment(order, true)}>Record refund</button>
+                    </>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -900,7 +982,7 @@ const ShopTab = ({ products, orders, token, refresh }) => {
                   <div className="form-group">
                     <label>Price (K) *</label>
                     <input
-                      type="number"
+                      type="number" min="0.01" step="0.01"
                       value={formData.price}
                       onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                       required
@@ -909,12 +991,7 @@ const ShopTab = ({ products, orders, token, refresh }) => {
                   <div className="form-group">
                     <label>Image Type</label>
                     <select value={formData.image} onChange={(e) => setFormData({ ...formData, image: e.target.value })}>
-                      <option value="tshirt">T-Shirt</option>
-                      <option value="hoodie">Hoodie</option>
-                      <option value="pouch">Phone Pouch</option>
-                      <option value="skin">Laptop Skin</option>
-                      <option value="cap">Cap</option>
-                      <option value="wristband">Wristband</option>
+                      {['golf_tshirt', 'serving_god_hoodie', 'hoodie_serving', 'shirt_serving', 'shirt_rooted', 'notebook_serving', 'pouch_serving', 'pouch_rooted', 'bottle_serving', 'tote_serving', 'tote_serving_black', 'tote_rooted', 'bag_serving', 'bag_rooted', 'skin', 'cap', 'wristband'].map(image => <option key={image} value={image}>{image.replaceAll('_', ' ')}</option>)}
                     </select>
                   </div>
                 </div>
@@ -938,6 +1015,8 @@ const ShopTab = ({ products, orders, token, refresh }) => {
                     />
                   </div>
                 </div>
+                <label><input type="checkbox" checked={formData.in_stock}
+                  onChange={event => setFormData({ ...formData, in_stock: event.target.checked })} /> In stock</label>
                 <div className="modal-actions">
                   <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>
                     Cancel
@@ -956,7 +1035,7 @@ const ShopTab = ({ products, orders, token, refresh }) => {
 };
 
 // Settings Tab Component
-const SettingsTab = ({ settings, slides, token }) => {
+const SettingsTab = ({ settings, slides, token, refresh }) => {
   const [formData, setFormData] = useState({
     word_of_year: settings?.word_of_year || '',
     mission: settings?.mission || '',
@@ -967,17 +1046,32 @@ const SettingsTab = ({ settings, slides, token }) => {
     service_time: settings?.service_time || ''
   });
 
+  async function saveSlide(event, id) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await adminFetch(`${API_URL}/carousel/${id}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...Object.fromEntries(form), active: form.has('active') }),
+      });
+      refresh();
+    } catch (error) {
+      window.alert(error.message);
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      await fetch(`${API_URL}/settings`, {
+      await adminFetch(`${API_URL}/settings`, {
         method: 'PUT',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(formData)
       });
       alert('Settings saved successfully!');
     } catch (error) {
-      console.error('Save error:', error);
+      window.alert(error.message);
     }
   };
 
@@ -1072,16 +1166,18 @@ const SettingsTab = ({ settings, slides, token }) => {
         <div className="settings-card">
           <h3><Image size={20} /> Carousel Slides</h3>
           <div className="slides-list">
-            {slides.map((slide) => (
-              <div key={slide.id} className="slide-item">
-                <div className="slide-info">
-                  <span className="slide-title">{slide.title}</span>
-                  <span className="slide-order">Order: {slide.order_num}</span>
-                </div>
-                <div className="slide-status">
-                  <span className={`status-dot ${slide.active ? 'active' : ''}`}></span>
-                </div>
-              </div>
+            {slides.map(slide => (
+              <form key={slide.id} className="form-group" onSubmit={event => saveSlide(event, slide.id)}>
+                <label>Title <input name="title" defaultValue={slide.title} required /></label>
+                <label>Subtitle <input name="subtitle" defaultValue={slide.subtitle} /></label>
+                <label>Description <textarea name="description" defaultValue={slide.description} /></label>
+                <label>Primary button <input name="cta_text" defaultValue={slide.cta_text} /></label>
+                <label>Primary link <input name="cta_link" defaultValue={slide.cta_link} /></label>
+                <label>Secondary button <input name="secondaryText" defaultValue={slide.secondaryText} /></label>
+                <label>Secondary link <input name="secondaryLink" defaultValue={slide.secondaryLink} /></label>
+                <label><input name="active" type="checkbox" defaultChecked={Boolean(slide.active)} /> Visible</label>
+                <button className="btn btn-secondary" type="submit">Save slide</button>
+              </form>
             ))}
           </div>
         </div>
